@@ -8,6 +8,8 @@
 cloud-evidence
 runtime
 **/runtime
+!apps/platform-web/app/api/runtime
+!apps/platform-web/app/api/runtime/**
 **/backups
 **/*.dump
 **/*.npkg
