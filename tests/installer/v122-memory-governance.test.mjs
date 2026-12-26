@@ -313,7 +313,13 @@ test('v1.2.2: runtimeWakeHandler guards passive assets/bots/private auth, render
   const html = await htmlRes.text();
   assert.match(html, /正在唤醒「青岩医学知识库」/);
   assert.match(html, /oi-inf-path/);
+  assert.match(html, /\/api\/wake\/medkb\?poll=1/);
   assert.match(html, /\/apps\/medkb\/book\/12\?tab=notes/);
+
+  // Guard against .dockerignore silently dropping wake routes during Docker builds
+  const { readFile } = await import('node:fs/promises');
+  const dockerignore = await readFile(new URL('../../.dockerignore', import.meta.url), 'utf8');
+  assert.match(dockerignore, /!apps\/platform-web\/app\/api\/runtime\/\*\*/);
   assert.equal(pubStore.notifications.length, 1);
   assert.deepEqual(pubStore.notifications[0], { channel: 'openinfinite_wake', payload: 'medkb' });
 

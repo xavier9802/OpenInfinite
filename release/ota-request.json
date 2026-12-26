@@ -1,9 +1,9 @@
 {
-  "version": "1.2.3",
+  "version": "1.2.4",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "OpenInfinite V1.2.3：修复休眠应用按需唤醒时因 Traefik 路径重写与 Next.js 尾斜杠 308 导致的 404 问题——Core 新增 `/apps/[slug]/[[...rest]]` 原生唤醒入口并禁用尾斜杠 308 缓存重定向，彻底消除 URL 跳转与 404，同时完全兼容 v1.2.2 已休眠路由平滑升级。",
+  "notes": "OpenInfinite V1.2.4：根治 `.dockerignore` 中 `**/runtime` 误排除 `app/api/runtime/wake` 导致的 404 问题——新增主轮询路由 `/api/wake/[slug]/[[...rest]]` 并在 `.dockerignore` 显式放行兼容旧路由 `/api/runtime/wake`，确保浏览器缓存与唤醒轮询 100% 丝滑工作。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

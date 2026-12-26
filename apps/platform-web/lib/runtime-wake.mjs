@@ -178,7 +178,7 @@ export function renderWakeLoadingPage({ appName, slug, targetUrl, version }) {
   const safeTarget = safeHtml(targetUrl || `/apps/${slug}/`);
   const safeVer = safeHtml(version || '');
   const initialChar = safeHtml([...(appName || slug || 'O')][0]?.toUpperCase() || 'O');
-  const pollUrl = `/api/runtime/wake/${encodeURIComponent(slug)}?poll=1`;
+  const pollUrl = `/api/wake/${encodeURIComponent(slug)}?poll=1`;
 
   const html = `<!doctype html>
 <html lang="zh-CN">
