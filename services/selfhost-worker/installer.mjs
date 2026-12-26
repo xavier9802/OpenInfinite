@@ -10,6 +10,8 @@ import { connectPostgres, postgresStore } from '../../apps/platform-web/lib/post
 import {
   inspectAndExtract,
   activate,
+  hibernateApp,
+  wakeApp,
   cleanupInstall,
   writeInstallerSpec,
   installerRoutes,
@@ -26,8 +28,14 @@ import { collectContainerDiagnostics } from './app-diagnostics.mjs';
 import { applyDatabaseSchema } from './app-db-migration.mjs';
 import { createDatabaseSnapshot, restoreDatabaseSnapshot, verifyDatabaseSnapshot } from './app-db-snapshot.mjs';
 import { createStorageSnapshot, restoreStorageSnapshot, verifyStorageSnapshot } from './app-storage-snapshot.mjs';
-import { command, containerName, checkCapacity, hostCapacityLimits } from './docker.mjs';
+import { command, containerName, checkCapacity, hostCapacityLimits, collectContainerStats } from './docker.mjs';
 import { readHostMemInfo } from '../../packages/contracts/host-capacity.mjs';
+import {
+  normalizeMemoryGovernance,
+  selectLruEvictionCandidates,
+  selectIdleSleepCandidates,
+  resolveElasticResources,
+} from '../../packages/contracts/memory-governance.mjs';
 import { provisionConfiguration, loadConfiguration } from './app-config-manager.mjs';
 import { provisionAppIdentity, removeIdentityFile } from './app-identity-manager.mjs';
 import { provisionAppAi, removeAiFile, clearAppAi } from './app-ai-manager.mjs';
@@ -196,10 +204,17 @@ async function handleRouteSyncRequest() {
   const req = state.installerRouteSyncRequest;
   if (!req?.appId) return false;
   await fence();
-  const app = state.apps.find((a) => a.id === req.appId && a.installer && a.managed?.status === 'RUNNING');
+  const app = state.apps.find(
+    (a) => a.id === req.appId && a.installer && ['RUNNING', 'SLEEPING', 'WAKING'].includes(a.managed?.status)
+  );
   if (app) {
     const routes = installerRoutes(origin);
-    await routes.sync(effectiveSpec(app), { accessMode: app.accessMode || 'public' });
+    const accessMode = app.accessMode || 'public';
+    if (app.managed.status === 'RUNNING') {
+      await routes.sync(effectiveSpec(app), { accessMode });
+    } else {
+      await routes.syncWake(effectiveSpec(app), { accessMode });
+    }
   }
   await store.transact((s) => {
     if (s.installerRouteSyncRequest?.id !== req.id) return { value: false };
@@ -209,11 +224,308 @@ async function handleRouteSyncRequest() {
   return true;
 }
 
+const lastRxBytesByApp = new Map();
+let lastPatrolMs = 0;
+const PATROL_INTERVAL_MS = 60000;
+const RX_ACTIVITY_THRESHOLD_BYTES = 2048;
+
+async function listManagedContainers(excludeId = null) {
+  const ids = (
+    await command(['ps', '-aq', '--filter', 'label=np.managed=1', '--filter', `label=np.instance=${instance}`])
+  )
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((x) => !excludeId || !excludeId.startsWith(x));
+  return ids.length ? JSON.parse(await command(['inspect', '--type', 'container', ...ids])) : [];
+}
+
+async function hibernateAppAndPersist(targetApp, reasonAuditAction) {
+  const specToSleep = effectiveSpec(targetApp);
+  await hibernateApp(specToSleep, {
+    instance,
+    origin,
+    hostRoot,
+    accessMode: targetApp.accessMode || 'public',
+  });
+  lastRxBytesByApp.delete(targetApp.id);
+  const nowIso = new Date().toISOString();
+  await store.transact((s) => {
+    const a = s.apps.find((x) => x.id === targetApp.id && x.installer);
+    if (a && ['RUNNING', 'WAKING'].includes(a.managed?.status)) {
+      a.managed.status = 'SLEEPING';
+      a.lastSleptAt = nowIso;
+    }
+    if (s.runtimeMetrics?.apps?.[targetApp.id]) {
+      delete s.runtimeMetrics.apps[targetApp.id];
+    }
+    return { value: true, audit: audit(reasonAuditAction, targetApp.id) };
+  });
+}
+
+async function ensureCapacityWithEviction(targetSpec, excludeAppId = null, excludeContainerId = null) {
+  const lim = hostCapacityLimits(env);
+  const state = await store.read();
+  const gov = normalizeMemoryGovernance(state.memoryGovernance, lim);
+  const elastic = gov.enabled && gov.elasticPool;
+  const checkNow = async () => {
+    const items = await listManagedContainers(excludeContainerId);
+    await checkCapacity(targetSpec, items, '/routes', { env, elastic });
+  };
+  try {
+    await checkNow();
+    return { evicted: [], elastic };
+  } catch (capErr) {
+    if (!['HOST_MEMORY_LOW', 'LITE_CAPACITY_EXCEEDED'].includes(capErr?.message)) throw capErr;
+    if (!gov.enabled || !gov.autoEvict) throw capErr;
+
+    const candidates = selectLruEvictionCandidates(state.apps, {
+      excludeAppId,
+      now: Date.now(),
+      wakeGraceMs: gov.wakeGraceSeconds * 1000,
+    });
+    const evicted = [];
+    for (const victim of candidates) {
+      try {
+        await hibernateAppAndPersist(victim, 'memory-lru-evict');
+        evicted.push(victim.id);
+      } catch (e) {
+        console.error('LRU_EVICT_FAILED', victim.id, e.message);
+      }
+      try {
+        await checkNow();
+        return { evicted, elastic };
+      } catch (retryErr) {
+        if (!['HOST_MEMORY_LOW', 'LITE_CAPACITY_EXCEEDED'].includes(retryErr?.message)) throw retryErr;
+      }
+    }
+    const hasPinnedRunning = state.apps.some(
+      (a) =>
+        a.installer?.kind === 'native' &&
+        a.managed?.status === 'RUNNING' &&
+        a.id !== excludeAppId &&
+        a.sleepPolicy === 'pinned'
+    );
+    if (hasPinnedRunning && capErr.message === 'HOST_MEMORY_LOW') {
+      throw Error('HOST_MEMORY_LOW_ALL_PINNED');
+    }
+    throw capErr;
+  }
+}
+
+async function handleWakeRequests() {
+  const state = await store.read();
+  const requests = state.wakeRequests;
+  if (!requests || typeof requests !== 'object') return false;
+  const now = Date.now();
+  const entries = Object.entries(requests);
+  const staleSlugs = entries
+    .filter(([, r]) => r && ['READY', 'FAILED'].includes(r.status) && now - Date.parse(r.finishedAt || r.requestedAt || '') > 120000)
+    .map(([slug]) => slug);
+  if (staleSlugs.length) {
+    await store.transact((s) => {
+      if (s.wakeRequests) {
+        for (const sl of staleSlugs) delete s.wakeRequests[sl];
+      }
+      return { value: true };
+    });
+  }
+  const queued = entries.find(([, r]) => r?.status === 'QUEUED');
+  if (!queued) return false;
+  const [slug, req] = queued;
+  const app = state.apps.find((a) => a.installer?.kind === 'native' && a.installer.slug === slug && !a.archived);
+  if (!app) {
+    await store.transact((s) => {
+      if (s.wakeRequests?.[slug]?.id === req.id) delete s.wakeRequests[slug];
+      return { value: true };
+    });
+    return true;
+  }
+  if (app.managed?.status === 'RUNNING') {
+    await store.transact((s) => {
+      if (s.wakeRequests?.[slug]?.id === req.id) {
+        s.wakeRequests[slug].status = 'READY';
+        s.wakeRequests[slug].finishedAt = new Date().toISOString();
+      }
+      return { value: true };
+    });
+    return true;
+  }
+  if (!['SLEEPING', 'WAKING'].includes(app.managed?.status)) {
+    await store.transact((s) => {
+      if (s.wakeRequests?.[slug]?.id === req.id) {
+        s.wakeRequests[slug].status = 'FAILED';
+        s.wakeRequests[slug].error = 'APP_NOT_SLEEPING';
+        s.wakeRequests[slug].finishedAt = new Date().toISOString();
+      }
+      return { value: true };
+    });
+    return true;
+  }
+
+  await fence();
+  await store.transact((s) => {
+    const a = s.apps.find((x) => x.id === app.id && x.installer);
+    if (a && a.managed?.status === 'SLEEPING') {
+      a.managed.status = 'WAKING';
+    }
+    if (s.wakeRequests?.[slug]?.id === req.id) {
+      s.wakeRequests[slug].status = 'WAKING';
+      s.wakeRequests[slug].startedAt = new Date().toISOString();
+    }
+    return { value: true };
+  });
+
+  try {
+    const specToWake = effectiveSpec(app);
+    const inspectedRaw = await command(['inspect', '--type', 'container', containerName(specToWake)]);
+    const inspected = inspectedRaw ? JSON.parse(inspectedRaw)[0] : null;
+    await ensureCapacityWithEviction(specToWake, app.id, inspected?.Id || null);
+    await wakeApp(specToWake, {
+      instance,
+      origin,
+      hostRoot,
+      accessMode: app.accessMode || 'public',
+    });
+    const nowIso = new Date().toISOString();
+    lastRxBytesByApp.delete(app.id);
+    await store.transact((s) => {
+      const a = s.apps.find((x) => x.id === app.id && x.installer);
+      if (a) {
+        a.managed.status = 'RUNNING';
+        a.lastActiveAt = nowIso;
+        a.lastWokenAt = nowIso;
+      }
+      if (s.wakeRequests?.[slug]?.id === req.id) {
+        s.wakeRequests[slug].status = 'READY';
+        s.wakeRequests[slug].finishedAt = nowIso;
+        delete s.wakeRequests[slug].error;
+      }
+      return { value: true, audit: audit('memory-on-demand-wake', app.id) };
+    });
+  } catch (e) {
+    const code = /^[A-Z_]{3,80}$/.test(e?.message) ? e.message : 'WAKE_FAILED';
+    console.error('WAKE_APP_FAILED', app.id, code);
+    const nowIso = new Date().toISOString();
+    await store.transact((s) => {
+      const a = s.apps.find((x) => x.id === app.id && x.installer);
+      if (a && a.managed?.status === 'WAKING') {
+        a.managed.status = 'SLEEPING';
+      }
+      if (s.wakeRequests?.[slug]?.id === req.id) {
+        s.wakeRequests[slug].status = 'FAILED';
+        s.wakeRequests[slug].error = code;
+        s.wakeRequests[slug].finishedAt = nowIso;
+      }
+      return { value: true, audit: audit('memory-wake-failed', app.id) };
+    });
+  }
+  return true;
+}
+
+async function runMemoryGovernancePatrol() {
+  const now = Date.now();
+  if (now - lastPatrolMs < PATROL_INTERVAL_MS) return false;
+  lastPatrolMs = now;
+  const state = await store.read();
+  // Avoid racing with an actively running install/upgrade/uninstall job.
+  if (state.installerJob && ['QUEUED', 'RUNNING'].includes(state.installerJob.status)) return false;
+
+  const lim = hostCapacityLimits(env);
+  const gov = normalizeMemoryGovernance(state.memoryGovernance, lim);
+  const runningNative = state.apps.filter(
+    (a) => !a.archived && a.installer?.kind === 'native' && a.managed?.status === 'RUNNING'
+  );
+  const memInfo = await readHostMemInfo();
+  const containerToApp = new Map(runningNative.map((a) => [containerName(a.installer), a]));
+  const statsByContainer = runningNative.length
+    ? await collectContainerStats([...containerToApp.keys()])
+    : {};
+
+  const nowIso = new Date(now).toISOString();
+  const activeAppIds = new Set();
+  const appMetrics = {};
+
+  for (const [cName, a] of containerToApp.entries()) {
+    const st = statsByContainer[cName];
+    if (!st) continue;
+    appMetrics[a.id] = {
+      memMiB: st.memMiB,
+      cpuPercent: st.cpuPercent,
+      rxBytes: st.rxBytes,
+    };
+    const prevRx = lastRxBytesByApp.get(a.id);
+    if (prevRx === undefined) {
+      // First observation after start/restart: seed baseline without forcing false idle.
+      lastRxBytesByApp.set(a.id, st.rxBytes);
+      if (!a.lastActiveAt) activeAppIds.add(a.id);
+    } else if (st.rxBytes - prevRx >= RX_ACTIVITY_THRESHOLD_BYTES || st.rxBytes < prevRx) {
+      lastRxBytesByApp.set(a.id, st.rxBytes);
+      activeAppIds.add(a.id);
+    }
+  }
+  for (const existingId of [...lastRxBytesByApp.keys()]) {
+    if (!runningNative.some((a) => a.id === existingId)) {
+      lastRxBytesByApp.delete(existingId);
+    }
+  }
+
+  await store.transact((s) => {
+    for (const a of s.apps) {
+      if (activeAppIds.has(a.id)) {
+        a.lastActiveAt = nowIso;
+      }
+    }
+    s.runtimeMetrics = {
+      sampledAt: nowIso,
+      hostMemory: memInfo,
+      apps: appMetrics,
+    };
+    return { value: true };
+  });
+
+  if (!gov.enabled) return false;
+
+  const refreshed = await store.read();
+  // 1. Emergency low-memory guard (proactive iOS Jetsam protection before Linux OOM killer).
+  if (gov.autoEvict && memInfo && memInfo.memAvailableMiB < lim.emergencyFreeMiB) {
+    const victims = selectLruEvictionCandidates(refreshed.apps, {
+      now,
+      wakeGraceMs: gov.wakeGraceSeconds * 1000,
+    });
+    if (victims.length) {
+      await hibernateAppAndPersist(victims[0], 'memory-emergency-sleep').catch((e) =>
+        console.error('EMERGENCY_SLEEP_FAILED', victims[0].id, e.message)
+      );
+      return true;
+    }
+  }
+
+  // 2. Idle auto-hibernation (default 30 minutes).
+  if (gov.idleSleepMinutes > 0) {
+    const idleApps = selectIdleSleepCandidates(refreshed.apps, {
+      idleSleepMinutes: gov.idleSleepMinutes,
+      now,
+    });
+    for (const idleApp of idleApps) {
+      await hibernateAppAndPersist(idleApp, 'memory-idle-sleep').catch((e) =>
+        console.error('IDLE_SLEEP_FAILED', idleApp.id, e.message)
+      );
+    }
+    return idleApps.length > 0;
+  }
+
+  return false;
+}
+
 async function tick() {
   await fence();
   await handleDiagnosticRequest().catch((e) => console.error('DIAGNOSTICS_FAILED', e.message));
   await handleAiRotateRequest().catch((e) => console.error('AI_ROTATE_FAILED', e.message));
   await handleRouteSyncRequest().catch((e) => console.error('ROUTE_SYNC_FAILED', e.message));
+  if (await handleWakeRequests().catch((e) => { console.error('WAKE_HANDLER_FAILED', e.message); return false; })) {
+    return true;
+  }
+  await runMemoryGovernancePatrol().catch((e) => console.error('MEMORY_PATROL_FAILED', e.message));
   if ((await store.read()).installerJob?.status !== 'QUEUED') return false;
 
   const j = await store.transact((s) => {
@@ -475,6 +787,7 @@ async function tick() {
         reserved = ![
           'start',
           'stop',
+          'sleep',
           'force-uninstall',
           'backup-data',
           'restore-data',
@@ -492,12 +805,15 @@ async function tick() {
     }
 
     if (j.operation === 'update-resources') {
-      if (!app || app.installer.kind !== 'native' || !['RUNNING', 'STOPPED'].includes(app.managed.status)) {
+      if (!app || app.installer.kind !== 'native' || !['RUNNING', 'STOPPED', 'SLEEPING'].includes(app.managed.status)) {
         throw Error('INSTALLER_STATE_CONFLICT');
       }
       const lim = hostCapacityLimits(env);
-      const nextMemory = Number(j.memory);
-      const nextCpu = Math.round(Number(j.cpu) * 100) / 100;
+      const gov = normalizeMemoryGovernance((await store.read()).memoryGovernance, lim);
+      const isAutoMode = j.mode === 'auto';
+      const elasticTarget = isAutoMode ? resolveElasticResources(app.installer, lim, null) : null;
+      const nextMemory = isAutoMode ? elasticTarget.memory : Number(j.memory);
+      const nextCpu = isAutoMode ? elasticTarget.cpu : Math.round(Number(j.cpu) * 100) / 100;
       if (
         !Number.isInteger(nextMemory) ||
         nextMemory < 128 ||
@@ -523,7 +839,7 @@ async function tick() {
           nextSpec,
           all.filter((x) => x.Id !== c.Id),
           '/routes',
-          { env, previousMemoryMiB: curSpec.memory }
+          { env, previousMemoryMiB: curSpec.memory, elastic: gov.enabled && gov.elasticPool }
         );
       }
       const memInfo = await readHostMemInfo();
@@ -545,7 +861,7 @@ async function tick() {
       await update(j.id, (s, r) => {
         const a = s.apps.find((x) => x.id === app.id);
         if (!a || !sameRelease(a.installer, app.installer)) throw Error('APP_STATE_CHANGED');
-        a.resourceOverride = { memory: nextMemory, cpu: nextCpu };
+        a.resourceOverride = { memory: nextMemory, cpu: nextCpu, mode: isAutoMode ? 'auto' : 'custom' };
         a.managed.memory = nextMemory;
         a.managed.cpu = nextCpu;
         r.status = 'SUCCEEDED';
@@ -793,9 +1109,33 @@ async function tick() {
       }
     } else {
       const lim = hostCapacityLimits(env);
+      const gov = normalizeMemoryGovernance((await store.read()).memoryGovernance, lim);
+      const elastic = gov.enabled && gov.elasticPool;
       const memInfo = await readHostMemInfo();
       const effectiveSwapMiB = memInfo && memInfo.swapTotalMiB > 0 ? lim.pluginSwapMiB : 0;
-      const runtimeSpec = j.operation === 'install' ? spec : effectiveSpec(app);
+      let elasticApplied = null;
+      let runtimeSpec = j.operation === 'install' ? spec : effectiveSpec(app);
+      if (j.operation === 'install' && spec.kind === 'native' && elastic) {
+        elasticApplied = resolveElasticResources(spec, lim, null);
+        runtimeSpec = { ...spec, memory: elasticApplied.memory, cpu: elasticApplied.cpu };
+      }
+      if (
+        ['install', 'start'].includes(j.operation) &&
+        runtimeSpec.kind === 'native' &&
+        j.startMode !== 'stopped' &&
+        gov.enabled &&
+        gov.autoEvict
+      ) {
+        try {
+          const curContainer =
+            j.operation === 'start'
+              ? JSON.parse((await command(['inspect', '--type', 'container', containerName(runtimeSpec)])) || '[]')[0]
+              : null;
+          await ensureCapacityWithEviction(runtimeSpec, app?.id || spec.appId, curContainer?.Id || null);
+        } catch (evictErr) {
+          if (j.operation !== 'install' || j.startMode === 'strict') throw evictErr;
+        }
+      }
       const isForceUninstall = j.operation === 'force-uninstall';
       const shouldPurgeData = isForceUninstall && j.purgeData === true;
       const initialAccess = ['public', 'authenticated', 'granted', 'admin'].includes(j.initialAccessMode)
@@ -805,8 +1145,10 @@ async function tick() {
         ...ctx,
         prepared: temp,
         swapMiB: effectiveSwapMiB,
+        elastic,
         accessMode: app?.accessMode || (j.operation === 'install' ? initialAccess : 'public'),
         allowColdStandby: j.operation === 'install' && j.startMode !== 'strict',
+        standbyAsSleeping: gov.enabled && j.operation === 'install' && j.startMode !== 'stopped',
         startMode: j.startMode || 'auto',
         ...((j.operation === 'uninstall' && j.confirmDatabaseRetain === true) || isForceUninstall
           ? { preserveDatabase: true }
@@ -859,14 +1201,35 @@ async function tick() {
           s.apps = s.apps.filter((x) => x.id !== a.id);
           clearAppIdentity(s, a.id, { remove: true });
           clearAppAi(s, a.id);
+          if (s.wakeRequests?.[a.installer.slug]) delete s.wakeRequests[a.installer.slug];
+          if (s.runtimeMetrics?.apps?.[a.id]) delete s.runtimeMetrics.apps[a.id];
         } else {
+          const nowIso = new Date().toISOString();
           a.managed.status = result;
-          if (result === 'STOPPED') clearAppIdentity(s, a.id);
+          if (elasticApplied) {
+            a.resourceOverride = { memory: elasticApplied.memory, cpu: elasticApplied.cpu, mode: 'auto' };
+            a.managed.memory = elasticApplied.memory;
+            a.managed.cpu = elasticApplied.cpu;
+          }
+          if (result === 'RUNNING') {
+            a.lastActiveAt = nowIso;
+            a.lastWokenAt = nowIso;
+          } else if (result === 'SLEEPING') {
+            a.lastSleptAt = nowIso;
+            lastRxBytesByApp.delete(a.id);
+            if (s.runtimeMetrics?.apps?.[a.id]) delete s.runtimeMetrics.apps[a.id];
+          } else if (result === 'STOPPED') {
+            clearAppIdentity(s, a.id);
+            lastRxBytesByApp.delete(a.id);
+            if (s.runtimeMetrics?.apps?.[a.id]) delete s.runtimeMetrics.apps[a.id];
+          }
           if (j.operation === 'install') {
-            a.visible = result === 'RUNNING';
+            a.visible = result === 'RUNNING' || result === 'SLEEPING';
             a.releaseArchive = j.id;
             if (result === 'STOPPED') {
               r.step = 'INSTALLED_STOPPED';
+            } else if (result === 'SLEEPING') {
+              r.step = 'INSTALLED_SLEEPING';
             }
             if (Array.isArray(s.retainedResources)) {
               s.retainedResources = s.retainedResources.filter((x) => x.appId !== a.id);
@@ -963,12 +1326,61 @@ try {
         a.managed.status = 'NEEDS_ATTENTION';
       }
     }
+    // Recover any interrupted WAKING apps cleanly back to SLEEPING.
+    for (const a of s.apps ?? []) {
+      if (a.installer?.kind === 'native' && a.managed?.status === 'WAKING') {
+        a.managed.status = 'SLEEPING';
+      }
+    }
+    if (s.wakeRequests && typeof s.wakeRequests === 'object') {
+      for (const req of Object.values(s.wakeRequests)) {
+        if (req?.status === 'WAKING') {
+          req.status = 'QUEUED';
+        }
+      }
+    }
     return { value: true };
   });
 
-  while (!stop) {
-    if (!(await tick())) {
-      await new Promise((r) => setTimeout(r, 2500));
+  // Dedicated 1-connection PG LISTEN for sub-5ms on-demand wakeups (never starves the main pool).
+  let listenSql = null;
+  let wakeResolver = null;
+  const triggerLoopWake = () => {
+    if (wakeResolver) {
+      const resolve = wakeResolver;
+      wakeResolver = null;
+      resolve();
+    }
+  };
+  try {
+    listenSql = await connectPostgres(env, { max: 1, idle_timeout: 0 });
+    await listenSql.listen('openinfinite_wake', () => {
+      triggerLoopWake();
+    });
+  } catch (listenErr) {
+    console.error('WAKE_LISTEN_FALLBACK_POLL', listenErr?.message || 'LISTEN_UNAVAILABLE');
+    if (listenSql) {
+      await listenSql.end({ timeout: 2 }).catch(() => {});
+      listenSql = null;
+    }
+  }
+
+  try {
+    while (!stop) {
+      if (!(await tick())) {
+        await new Promise((resolve) => {
+          wakeResolver = resolve;
+          const timer = setTimeout(() => {
+            if (wakeResolver === resolve) wakeResolver = null;
+            resolve();
+          }, 1200);
+          timer.unref?.();
+        });
+      }
+    }
+  } finally {
+    if (listenSql) {
+      await listenSql.end({ timeout: 3 }).catch(() => {});
     }
   }
 } finally {

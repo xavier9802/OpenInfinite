@@ -232,7 +232,7 @@ export function normalizeVisibility(value) {
 export function publicApps(state, user = null) {
   return state.apps
     .filter((a) => {
-      if (!a.visible || a.archived || (a.managed && a.managed.status !== 'RUNNING')) return false;
+      if (!a.visible || a.archived || (a.managed && !['RUNNING', 'SLEEPING', 'WAKING'].includes(a.managed.status))) return false;
       const vis = a.visibility || 'public';
       if (vis === 'authenticated' && !user) return false;
       if (vis === 'managers' && user?.role !== 'admin') return false;
