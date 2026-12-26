@@ -112,6 +112,7 @@ export function getStore(env = process.env) {
       audit: async () => (await lazy).audit(),
       auditPage: async (opts) => (await lazy).auditPage(opts),
       transact: async (fn) => (await lazy).transact(fn),
+      notify: async (channel, payload) => (await lazy).notify?.(channel, payload),
     };
     return store;
   }

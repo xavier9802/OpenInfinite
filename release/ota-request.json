@@ -1,9 +1,9 @@
 {
-  "version": "1.2.2",
+  "version": "1.2.3",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "OpenInfinite V1.2.2：类 iOS 内存机制专项治理——引入弹性共享内存池（告别逐应用手配内存）、空闲 30 分钟自动休眠释放 100% 容器内存、零迁移透明按需唤醒与高阶能量核唤醒动画、内存压力 LRU 自动让位（Jetsam 守护）及应用级「智能休眠 / 常驻后台」策略。",
+  "notes": "OpenInfinite V1.2.3：修复休眠应用按需唤醒时因 Traefik 路径重写与 Next.js 尾斜杠 308 导致的 404 问题——Core 新增 `/apps/[slug]/[[...rest]]` 原生唤醒入口并禁用尾斜杠 308 缓存重定向，彻底消除 URL 跳转与 404，同时完全兼容 v1.2.2 已休眠路由平滑升级。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

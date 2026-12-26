@@ -827,12 +827,22 @@ export async function runtimeWakeHandler(
     });
   }
 
-  // If app is already RUNNING (e.g. Traefik route swap race), immediately redirect HTML or proxy API.
+  // If app is already RUNNING (e.g. during brief Traefik reload window), transparently proxy directly
+  // instead of redirecting to the same URL (avoiding any redirect loop).
   if (status === 'RUNNING') {
-    if (isHtml) {
-      return new Response(null, { status: 302, headers: { Location: originalPath, 'Cache-Control': 'no-store' } });
+    try {
+      return await proxyInFlightRequest(req, slug, originalPath, fetchImpl);
+    } catch {
+      if (isHtml) {
+        return renderWakeLoadingPage({
+          appName: targetApp.name,
+          slug,
+          targetUrl: originalPath,
+          version: targetApp.version,
+        });
+      }
+      return json({ error: 'APP_WAKING', retryAfter: 2 }, 503, { 'Retry-After': '2' });
     }
-    return proxyInFlightRequest(req, slug, originalPath, fetchImpl);
   }
 
   if (!['SLEEPING', 'WAKING'].includes(status)) {

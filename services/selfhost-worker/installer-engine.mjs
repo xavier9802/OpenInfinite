@@ -566,10 +566,32 @@ export function legacyInstallerRoute(s, origin) {
 
 /**
  * Traefik dynamic route for a hibernated (SLEEPING / WAKING) native app.
- * Routes `/apps/<slug>/*` to Core's `/api/runtime/wake/<slug>/*` while keeping
- * `forwardAuth` FIRST for non-public apps so anonymous scanners cannot wake private apps.
+ * Routes `/apps/<slug>/*` directly to Core's `/apps/[slug]/[[...rest]]` wake handler
+ * (no replacePathRegex needed) while keeping `forwardAuth` for non-public apps so
+ * anonymous scanners cannot wake private apps.
  */
 export function wakeRoute(s, origin, { accessMode = 'public' } = {}) {
+  const c = routeConfig(s, origin);
+  const name = containerName(s);
+  c.http.services[name].loadBalancer.servers = [{ url: 'http://core:3000' }];
+  if (accessMode && accessMode !== 'public') {
+    const authName = name + '-auth';
+    c.http.middlewares = {
+      [authName]: {
+        forwardAuth: {
+          address: 'http://core:3000/api/identity/forward-auth',
+          trustForwardHeader: true,
+          authResponseHeaders: ['X-AILAB-User-Id', 'X-AILAB-User-Name', 'X-AILAB-User-Role', 'X-AILAB-Access-Mode'],
+        },
+      },
+    };
+    c.http.routers[name].middlewares = [authName];
+  }
+  return c;
+}
+
+/** Legacy v1.2.2 wake route shape (with replacePathRegex) recognized for seamless upgrades. */
+function legacyWakeRoute(s, origin, { accessMode = 'public' } = {}) {
   const c = routeConfig(s, origin);
   const name = containerName(s);
   const escapedBase = s.basePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -605,16 +627,24 @@ export function installerRoutes(origin, dir = '/routes') {
   const body = (s, opts = {}) => JSON.stringify(installerRoute(s, origin, opts), null, 2) + '\n';
   const legacyBody = (s) => JSON.stringify(legacyInstallerRoute(s, origin), null, 2) + '\n';
   const wakeBody = (s, opts = {}) => JSON.stringify(wakeRoute(s, origin, opts), null, 2) + '\n';
+  const legacyWakeBody = (s, opts = {}) => JSON.stringify(legacyWakeRoute(s, origin, opts), null, 2) + '\n';
+  const wakeBodies = (s) => [
+    wakeBody(s),
+    wakeBody(s, { accessMode: 'authenticated' }),
+    wakeBody(s, { accessMode: 'granted' }),
+    wakeBody(s, { accessMode: 'admin' }),
+    legacyWakeBody(s),
+    legacyWakeBody(s, { accessMode: 'authenticated' }),
+    legacyWakeBody(s, { accessMode: 'granted' }),
+    legacyWakeBody(s, { accessMode: 'admin' }),
+  ];
   const ownedBodies = (s) => [
     body(s),
     legacyBody(s),
     body(s, { accessMode: 'authenticated' }),
     body(s, { accessMode: 'granted' }),
     body(s, { accessMode: 'admin' }),
-    wakeBody(s),
-    wakeBody(s, { accessMode: 'authenticated' }),
-    wakeBody(s, { accessMode: 'granted' }),
-    wakeBody(s, { accessMode: 'admin' }),
+    ...wakeBodies(s),
   ];
   const matchesOwned = (raw, s) => raw !== null && ownedBodies(s).includes(raw);
   const read = async (s) => {
@@ -639,13 +669,7 @@ export function installerRoutes(origin, dir = '/routes') {
     owned: async (s) => matchesOwned(await read(s), s),
     isWake: async (s) => {
       const raw = await read(s);
-      if (raw === null) return false;
-      return [
-        wakeBody(s),
-        wakeBody(s, { accessMode: 'authenticated' }),
-        wakeBody(s, { accessMode: 'granted' }),
-        wakeBody(s, { accessMode: 'admin' }),
-      ].includes(raw);
+      return raw !== null && wakeBodies(s).includes(raw);
     },
     publish: async (s, opts = {}) => {
       if ((await read(s)) !== null) fail('ROUTE_CONFLICT');
