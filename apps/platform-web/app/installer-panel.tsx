@@ -130,8 +130,23 @@ type App = {
   cpu: number;
   declaredMemory?: number;
   declaredCpu?: number;
-  resourceOverride?: { memory: number; cpu: number } | null;
+  resourceOverride?: { memory: number; cpu: number; mode?: 'auto' | 'custom' } | null;
+  memoryMode?: 'auto' | 'custom' | 'static' | 'declared';
+  sleepPolicy?: 'auto' | 'pinned' | null;
+  lastActiveAt?: string | null;
+  lastSleptAt?: string | null;
+  lastWokenAt?: string | null;
+  liveMemMiB?: number | null;
+  liveCpuPercent?: number | null;
   visibility?: string;
+};
+
+type MemoryGovernance = {
+  enabled: boolean;
+  elasticPool: boolean;
+  idleSleepMinutes: number;
+  autoEvict: boolean;
+  wakeGraceSeconds: number;
 };
 
 type RetainedResource = {
@@ -159,6 +174,9 @@ type Budget = {
   cpu: number;
   maxAppMemoryMiB?: number;
   maxAppCpu?: number;
+  elasticAppMemoryMiB?: number;
+  elasticAppCpu?: number;
+  emergencyFreeMiB?: number;
   profile?: string;
   profileLabel?: string;
 };
@@ -167,17 +185,22 @@ type Resources = {
   reserved: Budget;
   active?: Budget;
   running: number;
+  sleeping?: number;
+  waking?: number;
+  liveAppMemoryMiB?: number;
   static: number;
   diskFreeBytes: number;
   diskTotalBytes?: number | null;
   diskReserveBytes: number;
   hostMemory?: { memTotalMiB: number | null; memAvailableMiB: number } | null;
+  metricsSampledAt?: string | null;
 };
 type State = {
   job: Job | null;
   history: Job[];
   apps: App[];
   resources: Resources;
+  memoryGovernance?: MemoryGovernance;
   configKey?: ConfigKey | null;
   retainedResources?: RetainedResource[];
   deployTokens?: { id: string; appId: string; createdAt: string; expiresAt: string; createdBy?: string }[];
@@ -196,6 +219,7 @@ const labels: Record<string, string> = {
   rollback: '切换上一个版本',
   start: '启动',
   stop: '停止',
+  sleep: '休眠释放内存',
   uninstall: '卸载',
   'force-uninstall': '异常清理 / 强制卸载',
   'purge-retained': '销毁已保留数据',
@@ -215,6 +239,8 @@ const states: Record<string, string> = {
   AWAITING_CONFIG: '等待加密配置',
   QUEUED: '待执行',
   RUNNING: '运行中',
+  SLEEPING: '已休眠',
+  WAKING: '唤醒中',
   NEEDS_ATTENTION: '待人工核对',
   FAILED: '失败',
   SUCCEEDED: '完成',
@@ -251,7 +277,9 @@ const errorMessages: Record<string, string> = {
   LITE_CAPACITY_EXCEEDED:
     '已达到当前主机内存/CPU 软超配上限总计预算，可在单个应用的「管理 → 资源配额」适当调低闲置应用内存上限，或先停止闲置应用后重试。',
   HOST_MEMORY_LOW:
-    '宿主机真实可用内存（MemAvailable）接近安全保护水位，无法安全启动新容器；请先停止闲置应用或勾选「冷备待机安装」。',
+    '宿主机真实可用内存（MemAvailable）接近安全保护水位，无法安全启动新容器；可开启「内存紧张自动让位」或先休眠/停止闲置应用。',
+  HOST_MEMORY_LOW_ALL_PINNED:
+    '宿主机可用内存不足，且当前运行中的应用均被设为「常驻后台」无法自动休眠让位；请取消部分应用的常驻锁定或先手动休眠。',
   HOST_DISK_LOW: '宿主机上传卷剩余磁盘空间不足（需满足最低预留空间）。',
   APP_OR_ROUTE_CONFLICT: '应用 ID、Slug 或访问路径与已安装应用冲突。若要升级，请点击该应用的「管理 → 上传更新」。',
   APP_CONFIG_INGRESS_DISABLED: '加密配置通道尚未就绪：请重启 installer 容器或检查宿主机配置。',
@@ -671,41 +699,142 @@ export default function InstallerPanel({
       </div>
 
       {r && (
-        <div
-          className="release-block"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '8px 20px',
-            alignItems: 'center',
-            padding: '12px 16px',
-          }}
-        >
-          <span>
-            <b>运行容器</b> {(r.active ?? r.reserved).containers}
-            {r.limit.containers > 0 ? `/${r.limit.containers}` : '（数量不限）'} · 已装 {r.reserved.containers}
-          </span>
-          <span>
-            <b>内存上限总计</b> {(r.active ?? r.reserved).memoryMiB}/{r.limit.memoryMiB} MiB
-          </span>
-          <span>
-            <b>CPU 上限总计</b> {(r.active ?? r.reserved).cpu}/{r.limit.cpu}
-          </span>
-          {r.hostMemory && (
+        <div className="release-block" style={{ padding: '14px 16px' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: '8px 20px',
+              alignItems: 'center',
+            }}
+          >
             <span>
-              <b>宿主机可用内存</b> {r.hostMemory.memAvailableMiB} MiB
+              <b>运行中</b> {(r.active ?? r.reserved).containers}
+              {(r.sleeping ?? 0) > 0 ? ` · 休眠省内存 ${r.sleeping} (0 MiB)` : ''}
+              {' · '}已装 {r.reserved.containers}
             </span>
-          )}
-          <span>
-            <b>磁盘可用</b> {gib(r.diskFreeBytes)}
-          </span>
-          {r.limit.profileLabel && (
-            <span className="pill">{r.limit.profileLabel}</span>
-          )}
-          {r.static > 0 && (
+            {r.hostMemory && (
+              <span>
+                <b>宿主机可用内存</b> {r.hostMemory.memAvailableMiB}
+                {r.hostMemory.memTotalMiB ? ` / ${r.hostMemory.memTotalMiB} MiB` : ' MiB'}
+              </span>
+            )}
+            {(r.liveAppMemoryMiB ?? 0) > 0 && (
+              <span>
+                <b>应用实占 RSS</b> {r.liveAppMemoryMiB} MiB
+              </span>
+            )}
             <span>
-              <b>静态应用</b> {r.static}
+              <b>磁盘可用</b> {gib(r.diskFreeBytes)}
             </span>
+            {r.limit.profileLabel && <span className="pill">{r.limit.profileLabel}</span>}
+            {r.static > 0 && (
+              <span>
+                <b>零内存静态应用</b> {r.static}
+              </span>
+            )}
+          </div>
+
+          {r.hostMemory?.memTotalMiB && (
+            <div style={{ marginTop: 10 }}>
+              {(() => {
+                const total = r.hostMemory.memTotalMiB || 1;
+                const used = Math.max(0, total - r.hostMemory.memAvailableMiB);
+                const pct = Math.min(100, Math.round((used / total) * 100));
+                const barColor = pct >= 85 ? '#dc2626' : pct >= 70 ? '#d97706' : '#0ea5e9';
+                return (
+                  <div
+                    style={{
+                      height: 6,
+                      borderRadius: 999,
+                      background: 'rgba(148,163,184,0.2)',
+                      overflow: 'hidden',
+                    }}
+                    title={`宿主机实时内存占用 ${used} / ${total} MiB (${pct}%)`}
+                  >
+                    <div
+                      style={{
+                        width: `${pct}%`,
+                        height: '100%',
+                        background: barColor,
+                        transition: 'width 0.3s ease',
+                      }}
+                    />
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {data?.memoryGovernance && (
+            <div
+              style={{
+                marginTop: 12,
+                paddingTop: 10,
+                borderTop: '1px solid rgba(148,163,184,0.2)',
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '10px 18px',
+                alignItems: 'center',
+                fontSize: 13,
+              }}
+            >
+              <b>类 iOS 内存治理</b>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={data.memoryGovernance.enabled}
+                  onChange={(e) =>
+                    void operation('memory-governance-save', { enabled: e.target.checked })
+                  }
+                />
+                启用智能休眠与按需唤醒
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0 }}>
+                空闲休眠
+                <select
+                  disabled={busy || !data.memoryGovernance.enabled}
+                  value={data.memoryGovernance.idleSleepMinutes}
+                  onChange={(e) =>
+                    void operation('memory-governance-save', {
+                      idleSleepMinutes: Number(e.target.value),
+                    })
+                  }
+                  style={{ width: 'auto', padding: '4px 8px' }}
+                >
+                  <option value={5}>5 分钟</option>
+                  <option value={10}>10 分钟</option>
+                  <option value={15}>15 分钟</option>
+                  <option value={30}>30 分钟（默认）</option>
+                  <option value={60}>60 分钟</option>
+                  <option value={120}>120 分钟</option>
+                  <option value={0}>关闭自动休眠</option>
+                </select>
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  disabled={busy || !data.memoryGovernance.enabled}
+                  checked={data.memoryGovernance.autoEvict}
+                  onChange={(e) =>
+                    void operation('memory-governance-save', { autoEvict: e.target.checked })
+                  }
+                />
+                内存紧张 LRU 自动让位
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  disabled={busy || !data.memoryGovernance.enabled}
+                  checked={data.memoryGovernance.elasticPool}
+                  onChange={(e) =>
+                    void operation('memory-governance-save', { elasticPool: e.target.checked })
+                  }
+                />
+                弹性共享内存池（免手配 MiB）
+              </label>
+            </div>
           )}
         </div>
       )}
@@ -1020,8 +1149,9 @@ export default function InstallerPanel({
         const visible = catApp ? catApp.visible : Boolean(a.visible);
         const category = catApp?.category || a.category || '其他';
         const effectiveAdminPath = catApp?.adminPath || a.adminPath || null;
+        const reachable = ['RUNNING', 'SLEEPING', 'WAKING'].includes(a.status);
         const adminUrl =
-          a.status === 'RUNNING' && effectiveAdminPath
+          reachable && effectiveAdminPath
             ? a.basePath + effectiveAdminPath
             : catApp
               ? adminEntry(catApp)
@@ -1034,12 +1164,33 @@ export default function InstallerPanel({
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                   <b>{a.name}</b>
                   <span className="pill">v{a.version}</span>
-                  <span className="pill">{states[a.status] || a.status}</span>
+                  <span
+                    className="pill"
+                    style={
+                      a.status === 'SLEEPING'
+                        ? { background: '#fef3c7', color: '#92400e', borderColor: '#fde68a' }
+                        : a.status === 'WAKING'
+                          ? { background: '#e0f2fe', color: '#075985', borderColor: '#bae6fd' }
+                          : undefined
+                    }
+                  >
+                    {a.status === 'SLEEPING'
+                      ? '已休眠 · 0 MiB'
+                      : a.status === 'RUNNING' && a.kind === 'native' && typeof a.liveMemMiB === 'number'
+                        ? `运行中 · ${a.liveMemMiB} MiB`
+                        : states[a.status] || a.status}
+                  </span>
+                  {a.kind === 'native' && (
+                    <span className="pill">
+                      {a.sleepPolicy === 'pinned' ? '常驻后台' : '智能休眠'}
+                    </span>
+                  )}
                   <span className="pill">{visible ? '门户已发布' : '门户已隐藏'}</span>
                   <small className="muted">{category}</small>
                 </div>
                 <small style={{ display: 'block', marginTop: 4 }}>
                   {a.id} · <code>{a.basePath}/</code>
+                  {a.kind === 'static' ? ' · 零内存静态' : ''}
                   {a.database ? ' · 独立数据库' : ''}
                   {a.storage ? ` · /data ${a.storage.quotaMiB} MiB` : ''}
                   {a.auth ? ' · 统一 SSO' : ''}
@@ -1048,9 +1199,9 @@ export default function InstallerPanel({
               </div>
 
               <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
-                {a.status === 'RUNNING' && (
+                {reachable && (
                   <a className="button secondary" href={a.basePath + '/'} target="_blank" rel="noreferrer">
-                    访问应用
+                    {a.status === 'SLEEPING' ? '访问并唤醒' : '访问应用'}
                   </a>
                 )}
                 {adminUrl && (
@@ -1227,17 +1378,17 @@ export default function InstallerPanel({
                   <div className="release-block" style={{ margin: 0 }}>
                     <h3>快捷入口与门户控制</h3>
                     <div className="row-actions" style={{ marginTop: 10, gap: 8 }}>
-                      {drawerPlugin.status === 'RUNNING' && (
+                      {['RUNNING', 'SLEEPING', 'WAKING'].includes(drawerPlugin.status) && (
                         <a
                           className="button secondary"
                           href={drawerPlugin.basePath + '/'}
                           target="_blank"
                           rel="noreferrer"
                         >
-                          访问应用
+                          {drawerPlugin.status === 'SLEEPING' ? '访问并唤醒' : '访问应用'}
                         </a>
                       )}
-                      {drawerPlugin.status === 'RUNNING' && drawerAdminPath && (
+                      {['RUNNING', 'SLEEPING', 'WAKING'].includes(drawerPlugin.status) && drawerAdminPath && (
                         <a
                           className="button primary"
                           href={drawerPlugin.basePath + drawerAdminPath}
@@ -1263,23 +1414,55 @@ export default function InstallerPanel({
                   <div className="release-block" style={{ margin: 0 }}>
                     <h3>生命周期与版本管理</h3>
                     <p>
-                      路径：<code>{drawerPlugin.basePath}/</code> · 配额：{drawerPlugin.memory} MiB /{' '}
-                      {drawerPlugin.cpu} CPU
+                      路径：<code>{drawerPlugin.basePath}/</code> ·{' '}
+                      {drawerPlugin.kind === 'static'
+                        ? '零内存静态分发（0 MiB）'
+                        : `突发上限：${drawerPlugin.memory} MiB / ${drawerPlugin.cpu} CPU（${
+                            drawerPlugin.memoryMode === 'custom' ? '手动覆写' : '弹性共享池托管'
+                          }）`}
                       {drawerPlugin.previousVersion ? ` · 上一版本 v${drawerPlugin.previousVersion}` : ''}
                     </p>
-                    <div className="row-actions" style={{ marginTop: 10, gap: 8 }}>
-                      {['RUNNING', 'STOPPED'].includes(drawerPlugin.status) && (
+                    <div className="row-actions" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
+                      {drawerPlugin.kind === 'native' && drawerPlugin.status === 'RUNNING' && (
                         <button
                           className="secondary"
                           disabled={busy || locked}
                           onClick={() =>
                             void operation('lifecycle', {
                               id: drawerPlugin.id,
-                              operation: drawerPlugin.status === 'RUNNING' ? 'stop' : 'start',
+                              operation: 'sleep',
                             })
                           }
                         >
-                          {drawerPlugin.status === 'RUNNING' ? '停止容器' : '启动容器'}
+                          立即休眠释放内存
+                        </button>
+                      )}
+                      {drawerPlugin.status === 'SLEEPING' && (
+                        <button
+                          className="primary"
+                          disabled={busy || locked}
+                          onClick={() =>
+                            void operation('lifecycle', {
+                              id: drawerPlugin.id,
+                              operation: 'start',
+                            })
+                          }
+                        >
+                          立即唤醒
+                        </button>
+                      )}
+                      {['RUNNING', 'STOPPED', 'SLEEPING'].includes(drawerPlugin.status) && (
+                        <button
+                          className="secondary"
+                          disabled={busy || locked}
+                          onClick={() =>
+                            void operation('lifecycle', {
+                              id: drawerPlugin.id,
+                              operation: drawerPlugin.status === 'STOPPED' ? 'start' : 'stop',
+                            })
+                          }
+                        >
+                          {drawerPlugin.status === 'STOPPED' ? '启动容器' : '彻底停用'}
                         </button>
                       )}
                       {drawerPlugin.status === 'RUNNING' &&
@@ -1338,54 +1521,108 @@ export default function InstallerPanel({
                     </div>
                   </div>
 
-                  {drawerPlugin.kind === 'native' && ['RUNNING', 'STOPPED'].includes(drawerPlugin.status) && (
+                  {drawerPlugin.kind === 'native' && ['RUNNING', 'STOPPED', 'SLEEPING'].includes(drawerPlugin.status) && (
                     <div className="release-block" style={{ margin: 0 }}>
-                      <h3>在线调整容器配额（免重启）</h3>
+                      <h3>内存驻留策略（类 iOS 托管）</h3>
                       <p>
-                        当前生效：<b>{drawerPlugin.memory} MiB</b> / <b>{drawerPlugin.cpu} CPU</b>
-                        {drawerPlugin.resourceOverride ? '（已覆写）' : '（插件默认声明）'}；宿主机单应用上限{' '}
-                        {r?.limit.maxAppMemoryMiB ?? 512} MiB / {r?.limit.maxAppCpu ?? 1.0} CPU。
+                        {drawerPlugin.status === 'SLEEPING'
+                          ? '当前已休眠（占用 0 MiB 内存），用户点击应用将自动在 2–4 秒内唤醒。'
+                          : typeof drawerPlugin.liveMemMiB === 'number'
+                            ? `当前真实占用 ${drawerPlugin.liveMemMiB} MiB RSS`
+                            : '已由平台弹性共享内存池自动托管。'}
+                        {drawerPlugin.lastActiveAt
+                          ? ` · 最近活跃：${new Date(drawerPlugin.lastActiveAt).toLocaleString('zh-CN', { hour12: false })}`
+                          : ''}
                       </p>
-                      <form
-                        className="row-actions"
-                        style={{ marginTop: 10, gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const memory = Number.parseInt(resMem, 10);
-                          const cpu = Number.parseFloat(resCpu);
-                          void operation('update-resources', { id: drawerPlugin.id, memory, cpu });
-                        }}
-                      >
-                        <label style={{ margin: 0 }}>
-                          内存 (MiB)
-                          <input
-                            type="number"
-                            min={128}
-                            max={r?.limit.maxAppMemoryMiB ?? 512}
-                            step={32}
-                            required
-                            value={resMem}
-                            onChange={(e) => setResMem(e.target.value)}
-                            style={{ width: 110 }}
-                          />
-                        </label>
-                        <label style={{ margin: 0 }}>
-                          CPU (核)
-                          <input
-                            type="number"
-                            min={0.1}
-                            max={r?.limit.maxAppCpu ?? 1.0}
-                            step={0.05}
-                            required
-                            value={resCpu}
-                            onChange={(e) => setResCpu(e.target.value)}
-                            style={{ width: 100 }}
-                          />
-                        </label>
-                        <button className="secondary" type="submit" disabled={busy || locked}>
-                          应用配额
+                      <div className="row-actions" style={{ marginTop: 10, gap: 8, flexWrap: 'wrap' }}>
+                        <button
+                          className={drawerPlugin.sleepPolicy !== 'pinned' ? 'primary' : 'secondary'}
+                          disabled={busy}
+                          onClick={() =>
+                            void operation('set-sleep-policy', {
+                              appId: drawerPlugin.id,
+                              sleepPolicy: 'auto',
+                            })
+                          }
+                        >
+                          智能休眠（默认）
                         </button>
-                      </form>
+                        <button
+                          className={drawerPlugin.sleepPolicy === 'pinned' ? 'primary' : 'secondary'}
+                          disabled={busy}
+                          onClick={() =>
+                            void operation('set-sleep-policy', {
+                              appId: drawerPlugin.id,
+                              sleepPolicy: 'pinned',
+                            })
+                          }
+                        >
+                          常驻后台（适合定时任务）
+                        </button>
+                      </div>
+
+                      <details style={{ marginTop: 12 }}>
+                        <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>
+                          高级：手动覆盖突发配额（当前：{drawerPlugin.memory} MiB / {drawerPlugin.cpu} CPU ·{' '}
+                          {drawerPlugin.memoryMode === 'custom' ? '手动覆写' : '弹性托管'}）
+                        </summary>
+                        <p style={{ marginTop: 8 }}>
+                          正常情况下无需手动逐应用分配内存；弹性池会自动给出安全突发上限并按需休眠回收。宿主机单应用上限{' '}
+                          {r?.limit.maxAppMemoryMiB ?? 512} MiB / {r?.limit.maxAppCpu ?? 1.0} CPU。
+                        </p>
+                        <form
+                          className="row-actions"
+                          style={{ marginTop: 10, gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const memory = Number.parseInt(resMem, 10);
+                            const cpu = Number.parseFloat(resCpu);
+                            void operation('update-resources', { id: drawerPlugin.id, memory, cpu });
+                          }}
+                        >
+                          <label style={{ margin: 0 }}>
+                            突发内存上限 (MiB)
+                            <input
+                              type="number"
+                              min={128}
+                              max={r?.limit.maxAppMemoryMiB ?? 512}
+                              step={32}
+                              required
+                              value={resMem}
+                              onChange={(e) => setResMem(e.target.value)}
+                              style={{ width: 110 }}
+                            />
+                          </label>
+                          <label style={{ margin: 0 }}>
+                            CPU (核)
+                            <input
+                              type="number"
+                              min={0.1}
+                              max={r?.limit.maxAppCpu ?? 1.0}
+                              step={0.05}
+                              required
+                              value={resCpu}
+                              onChange={(e) => setResCpu(e.target.value)}
+                              style={{ width: 100 }}
+                            />
+                          </label>
+                          <button className="secondary" type="submit" disabled={busy || locked}>
+                            应用自定义
+                          </button>
+                          {drawerPlugin.memoryMode === 'custom' && (
+                            <button
+                              className="secondary"
+                              type="button"
+                              disabled={busy || locked}
+                              onClick={() =>
+                                void operation('update-resources', { id: drawerPlugin.id, mode: 'auto' })
+                              }
+                            >
+                              恢复弹性托管
+                            </button>
+                          )}
+                        </form>
+                      </details>
                     </div>
                   )}
 
@@ -1487,9 +1724,9 @@ export default function InstallerPanel({
                   </div>
 
                   <div className="release-block" style={{ margin: 0 }}>
-                    <h3>{['RUNNING', 'STOPPED'].includes(drawerPlugin.status) ? '卸载插件' : '异常清理 / 强制卸载'}</h3>
+                    <h3>{['RUNNING', 'STOPPED', 'SLEEPING'].includes(drawerPlugin.status) ? '卸载插件' : '异常清理 / 强制卸载'}</h3>
                     <p>
-                      {!['RUNNING', 'STOPPED'].includes(drawerPlugin.status)
+                      {!['RUNNING', 'STOPPED', 'SLEEPING'].includes(drawerPlugin.status)
                         ? `当前应用处于「${states[drawerPlugin.status] || drawerPlugin.status}」状态。强制卸载会自动跳过丢失的容器/路由并安全清理残留记录，不再锁死。`
                         : drawerPlugin.database
                           ? '卸载将停止并移除容器、路由和目录记录；可选择保留独立 PostgreSQL 数据库以备复用，或直接彻底清理。'
@@ -1498,7 +1735,7 @@ export default function InstallerPanel({
                             : '卸载将停止并彻底删除容器、路由、发行制品与目录记录。'}
                     </p>
                     <div className="row-actions" style={{ gap: 8, flexWrap: 'wrap' }}>
-                      {['RUNNING', 'STOPPED'].includes(drawerPlugin.status) && !locked && (
+                      {['RUNNING', 'STOPPED', 'SLEEPING'].includes(drawerPlugin.status) && !locked && (
                         <button
                           className="ghost danger"
                           disabled={busy}

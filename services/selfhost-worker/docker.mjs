@@ -9,6 +9,7 @@ import {
   parseMemInfo,
   readHostMemInfo,
 } from '../../packages/contracts/host-capacity.mjs';
+import { parseDockerStatsOutput } from '../../packages/contracts/memory-governance.mjs';
 
 export { HOST_PROFILES, liteCapacityLimits, hostCapacityLimits, parseMemInfo, readHostMemInfo };
 
@@ -197,6 +198,20 @@ export function fileRoutes(dir, origin) {
   };
 }
 
+export async function collectContainerStats(names = [], call = command) {
+  const valid = (names ?? []).filter((n) => typeof n === 'string' && /^np-app-[a-z][a-z0-9-]{1,39}$/.test(n));
+  if (!valid.length) return {};
+  try {
+    const out = await call(
+      ['stats', '--no-stream', '--format', '{{.Name}}\t{{.MemUsage}}\t{{.NetIO}}\t{{.CPUPerc}}', ...valid],
+      15000
+    );
+    return parseDockerStatsOutput(out);
+  } catch {
+    return {};
+  }
+}
+
 export async function checkCapacity(s, existing, routeDir, opts = {}) {
   const lim = liteCapacityLimits(opts.env);
   if (lim.maxInstalled > 0 && existing.length >= lim.maxInstalled) throw err('RESOURCE_COUNT_LIMIT');
@@ -206,21 +221,27 @@ export async function checkCapacity(s, existing, routeDir, opts = {}) {
   const active = existing.filter((c) => c?.State?.Running !== false);
   const used = active.reduce((a, c) => a + (c.HostConfig?.Memory ?? 0) / 1048576, 0);
   const cpu = active.reduce((a, c) => a + (c.HostConfig?.NanoCpus ?? 0) / 1e9, 0);
-  if (
-    (lim.maxApps > 0 && active.length >= lim.maxApps) ||
-    used + s.memory > lim.maxMemoryMiB ||
-    cpu + s.cpu > lim.maxCpu + 1e-9
-  ) {
+  if (lim.maxApps > 0 && active.length >= lim.maxApps) {
+    throw err('LITE_CAPACITY_EXCEEDED');
+  }
+  // In elastic memory-governance mode, container -m is a shared burst ceiling governed dynamically
+  // by live MemAvailable + LRU auto-hibernation rather than static sum of burst limits.
+  if (opts.elastic !== true && (used + s.memory > lim.maxMemoryMiB || cpu + s.cpu > lim.maxCpu + 1e-9)) {
     throw err('LITE_CAPACITY_EXCEEDED');
   }
   const txt = opts.meminfo ?? (await readFile('/proc/meminfo', 'utf8'));
   const avail = Number(txt.match(/^MemAvailable:\s+(\d+)/m)?.[1]) / 1024;
   // Docker -m is a peak burst ceiling, not pre-allocated RAM. Reserve 50% working-set
-  // (min 144 MiB, capped at full limit) + host minFreeMiB against real MemAvailable.
+  // (min 144 MiB, capped at full limit; in elastic mode, cap working-set reserve at 160 MiB
+  // because a fresh Next.js container boots at ~75-120 MiB RSS regardless of 512 MiB burst ceiling).
+  const baseReserve =
+    opts.elastic === true
+      ? Math.min(s.memory, 160)
+      : Math.min(s.memory, Math.max(144, Math.round(s.memory * 0.5)));
   const requiredReserveMiB =
     typeof opts.previousMemoryMiB === 'number' && Number.isFinite(opts.previousMemoryMiB)
       ? Math.max(0, Math.round((s.memory - opts.previousMemoryMiB) * 0.5))
-      : Math.min(s.memory, Math.max(144, Math.round(s.memory * 0.5)));
+      : baseReserve;
   if (requiredReserveMiB > 0 && (!Number.isFinite(avail) || avail < requiredReserveMiB + lim.minFreeMiB)) {
     throw err('HOST_MEMORY_LOW');
   }
@@ -256,7 +277,7 @@ async function get(url) {
   return { status: r.status, data: JSON.parse(Buffer.concat(chunks).toString()) };
 }
 
-export async function health(s, origin, { closed = false, attempts = 20 } = {}) {
+export async function health(s, origin, { closed = false, attempts = 20, intervalMs = 1500 } = {}) {
   const url = origin + s.healthPath;
   for (let i = 0; i < attempts; i++) {
     try {
@@ -273,7 +294,7 @@ export async function health(s, origin, { closed = false, attempts = 20 } = {}) 
         return;
       }
     } catch {}
-    if (i + 1 < attempts) await sleep(1500);
+    if (i + 1 < attempts) await sleep(intervalMs);
   }
   throw err(closed ? 'ROUTE_NOT_CLOSED' : 'HEALTH_IDENTITY_FAILED');
 }

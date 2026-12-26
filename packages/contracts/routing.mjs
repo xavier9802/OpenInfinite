@@ -3,7 +3,8 @@ const slugRE=/^[a-z][a-z0-9-]{1,39}$/;
 export function validateRouting(r){if(!r||r.mode!=='path'||typeof r.slug!=='string'||!slugRE.test(r.slug)||r.basePath!==`/apps/${r.slug}`||r.pathTransmission!==true)fail('ROUTING_INVALID');return r;}
 export function basePath(value=''){if(value!==''&&!/^\/apps\/[a-z][a-z0-9-]{1,39}$/.test(value))fail('BASE_PATH_INVALID');return value;}
 export function appPath(base,path='/'){basePath(base);if(typeof path!=='string'||!/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]*$/.test(path))fail('APP_PATH_INVALID');return base+path;}
-export function publicEntry(a){if(a.managed?.status==='RUNNING')return a.managed.basePath+a.managed.frontend;const r=a.route;return r?.status==='OPERATOR_CONFIRMED'&&r.version===a.version?r.basePath+(r.frontend==='/'?'/':r.frontend):a.url;}
+const REACHABLE_STATUS = new Set(['RUNNING', 'SLEEPING', 'WAKING']);
+export function publicEntry(a){if(REACHABLE_STATUS.has(a.managed?.status))return a.managed.basePath+a.managed.frontend;const r=a.route;return r?.status==='OPERATOR_CONFIRMED'&&r.version===a.version?r.basePath+(r.frontend==='/'?'/':r.frontend):a.url;}
 export function changeRoute(state,a,action,input,env){
  const m=a.releases.at(-1)?.manifest;const r=a.route;
  if(action==='route-plan'){
@@ -31,7 +32,7 @@ export function adminEntry(a){
  if(a?.installer){
   const entry=typeof a.adminPath==='string'&&a.adminPath?a.adminPath:a.installer.adminPath;
   if(typeof entry!=='string')return null;
-  try{return a.managed?.status==='RUNNING'?appPath(a.installer.basePath,entry):null;}catch{return null;}
+  try{return REACHABLE_STATUS.has(a.managed?.status)?appPath(a.installer.basePath,entry):null;}catch{return null;}
  }
  if(typeof a?.adminPath==='string'&&a.adminPath){
   try{
@@ -48,7 +49,7 @@ export function adminEntry(a){
  const m=a?.releases?.at(-1)?.manifest,entry=m?.entrypoints?.admin;
  if(typeof entry!=='string')return null;
  try{
-  if(a.managed)return a.managed.status==='RUNNING'?appPath(a.managed.basePath,entry):null;
+  if(a.managed)return REACHABLE_STATUS.has(a.managed.status)?appPath(a.managed.basePath,entry):null;
   const r=a.route;
   if(r?.status==='OPERATOR_CONFIRMED'&&r.version===a.version)return appPath(r.basePath,entry);
   const u=new URL(a.url);

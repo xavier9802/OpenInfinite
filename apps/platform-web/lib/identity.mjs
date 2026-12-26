@@ -16,7 +16,7 @@ function origin(env){const u=new URL(env.NP_PUBLIC_ORIGIN);if(u.origin!==env.NP_
 function db(s){return s.identity??={clients:[],grants:[],codes:[],tokens:[]}}
 function prune(d){const t=now();d.codes=d.codes.filter(x=>x.exp>t);d.tokens=d.tokens.filter(x=>x.exp>t)}
 function limit(s){if(Buffer.byteLength(JSON.stringify(s))>480000)fail('IDENTITY_STORAGE_LIMIT',409)}
-function app(s,id){const a=s.apps.find(x=>x.id===id&&!x.archived&&x.visible===true&&(!x.managed||x.managed.status==='RUNNING'));if(!a)fail('IDENTITY_APP_INACTIVE',403);return a}
+function app(s,id){const a=s.apps.find(x=>x.id===id&&!x.archived&&x.visible===true&&(!x.managed||['RUNNING','SLEEPING','WAKING'].includes(x.managed.status)));if(!a)fail('IDENTITY_APP_INACTIVE',403);return a}
 function callback(s,id,env,trustedPath){
  const a=app(s,id),base=a.managed?.basePath??(a.route?.status==='OPERATOR_CONFIRMED'&&a.route.version===a.version?a.route.basePath:null);
  if(base){if(trustedPath!==true||!/^\/apps\/[a-z][a-z0-9-]{1,39}$/.test(base))fail('IDENTITY_TRUSTED_PATH_REQUIRED');return origin(env)+base+'/api/ailab/callback'}
@@ -159,7 +159,7 @@ export async function identityHandler(req,store,op,env=process.env){
       if(p.syncVisibility===true){
         a.visibility=p.accessMode==='public'?'public':p.accessMode==='admin'?'managers':'authenticated';
       }
-      const needsRouteSync=Boolean(a.installer&&a.managed?.status==='RUNNING');
+      const needsRouteSync=Boolean(a.installer&&['RUNNING','SLEEPING','WAKING'].includes(a.managed?.status));
       if(needsRouteSync){
         s.installerRouteSyncRequest={id:randomUUID(),appId:a.id,requestedAt:new Date().toISOString()};
       }

@@ -564,16 +564,57 @@ export function legacyInstallerRoute(s, origin) {
   return buildInstallerRoute(s, origin, { withCompress: false });
 }
 
+/**
+ * Traefik dynamic route for a hibernated (SLEEPING / WAKING) native app.
+ * Routes `/apps/<slug>/*` to Core's `/api/runtime/wake/<slug>/*` while keeping
+ * `forwardAuth` FIRST for non-public apps so anonymous scanners cannot wake private apps.
+ */
+export function wakeRoute(s, origin, { accessMode = 'public' } = {}) {
+  const c = routeConfig(s, origin);
+  const name = containerName(s);
+  const escapedBase = s.basePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  c.http.services[name].loadBalancer.servers = [{ url: 'http://core:3000' }];
+  const middlewares = {};
+  const names = [];
+  if (accessMode && accessMode !== 'public') {
+    const authName = name + '-auth';
+    middlewares[authName] = {
+      forwardAuth: {
+        address: 'http://core:3000/api/identity/forward-auth',
+        trustForwardHeader: true,
+        authResponseHeaders: ['X-AILAB-User-Id', 'X-AILAB-User-Name', 'X-AILAB-User-Role', 'X-AILAB-Access-Mode'],
+      },
+    };
+    names.push(authName);
+  }
+  const wakeMwName = name + '-wake-rewrite';
+  middlewares[wakeMwName] = {
+    replacePathRegex: {
+      regex: `^${escapedBase}(?:/(.*))?$`,
+      replacement: `/api/runtime/wake/${s.slug}/$1`,
+    },
+  };
+  names.push(wakeMwName);
+  c.http.middlewares = middlewares;
+  c.http.routers[name].middlewares = names;
+  return c;
+}
+
 export function installerRoutes(origin, dir = '/routes') {
   const path = (s) => join(dir, `${containerName(s)}.yml`);
   const body = (s, opts = {}) => JSON.stringify(installerRoute(s, origin, opts), null, 2) + '\n';
   const legacyBody = (s) => JSON.stringify(legacyInstallerRoute(s, origin), null, 2) + '\n';
+  const wakeBody = (s, opts = {}) => JSON.stringify(wakeRoute(s, origin, opts), null, 2) + '\n';
   const ownedBodies = (s) => [
     body(s),
     legacyBody(s),
     body(s, { accessMode: 'authenticated' }),
     body(s, { accessMode: 'granted' }),
     body(s, { accessMode: 'admin' }),
+    wakeBody(s),
+    wakeBody(s, { accessMode: 'authenticated' }),
+    wakeBody(s, { accessMode: 'granted' }),
+    wakeBody(s, { accessMode: 'admin' }),
   ];
   const matchesOwned = (raw, s) => raw !== null && ownedBodies(s).includes(raw);
   const read = async (s) => {
@@ -584,25 +625,38 @@ export function installerRoutes(origin, dir = '/routes') {
       throw e;
     }
   };
+  const atomicReplace = async (s, next, suffix) => {
+    const prior = await read(s);
+    if (prior !== null && !matchesOwned(prior, s)) fail('ROUTE_OWNERSHIP_MISMATCH');
+    if (prior === next) return false;
+    const tmp = path(s) + '.' + suffix + '-' + Date.now();
+    await writeFile(tmp, next, { mode: 0o644 });
+    await rename(tmp, path(s));
+    return true;
+  };
   return {
     exists: async (s) => (await read(s)) !== null,
     owned: async (s) => matchesOwned(await read(s), s),
+    isWake: async (s) => {
+      const raw = await read(s);
+      if (raw === null) return false;
+      return [
+        wakeBody(s),
+        wakeBody(s, { accessMode: 'authenticated' }),
+        wakeBody(s, { accessMode: 'granted' }),
+        wakeBody(s, { accessMode: 'admin' }),
+      ].includes(raw);
+    },
     publish: async (s, opts = {}) => {
       if ((await read(s)) !== null) fail('ROUTE_CONFLICT');
       const tmp = path(s) + '.installer-tmp';
       await writeFile(tmp, body(s, opts), { flag: 'wx', mode: 0o644 });
       await rename(tmp, path(s));
     },
-    sync: async (s, opts = {}) => {
-      const prior = await read(s);
-      if (prior !== null && !matchesOwned(prior, s)) fail('ROUTE_OWNERSHIP_MISMATCH');
-      const next = body(s, opts);
-      if (prior === next) return false;
-      const tmp = path(s) + '.installer-sync-' + Date.now();
-      await writeFile(tmp, next, { mode: 0o644 });
-      await rename(tmp, path(s));
-      return true;
-    },
+    publishLive: async (s, opts = {}) => atomicReplace(s, body(s, opts), 'installer-live'),
+    publishWake: async (s, opts = {}) => atomicReplace(s, wakeBody(s, opts), 'installer-wake'),
+    sync: async (s, opts = {}) => atomicReplace(s, body(s, opts), 'installer-sync'),
+    syncWake: async (s, opts = {}) => atomicReplace(s, wakeBody(s, opts), 'installer-sync-wake'),
     remove: async (s, { force = false } = {}) => {
       const v = await read(s);
       if (v === null) return;
@@ -683,6 +737,8 @@ export async function activate(
     migrate = async () => fail('APP_DB_SCHEMA_DISABLED'),
     preserveDatabase = false,
     allowColdStandby = false,
+    standbyAsSleeping = false,
+    elastic = false,
     startMode = 'auto',
     swapMiB = 0,
     accessMode = 'public',
@@ -726,7 +782,7 @@ export async function activate(
       .filter(Boolean)
       .filter((x) => !exclude?.startsWith(x));
     const items = ids.length ? JSON.parse(await call(['inspect', '--type', 'container', ...ids])) : [];
-    await capacityCheck(s, items, '/routes');
+    await capacityCheck(s, items, '/routes', { elastic });
   };
 
   const internal = s.kind === 'static' ? 'http://installer-static:8080' : `http://${containerName(s)}:3000`;
@@ -817,6 +873,10 @@ export async function activate(
       }
       if (installColdStandby) {
         owned(await inspect());
+        if (standbyAsSleeping && startMode !== 'stopped') {
+          await routes.publishWake(s, { accessMode });
+          return 'SLEEPING';
+        }
         return 'STOPPED';
       }
       if (s.database === 'postgresql') {
@@ -825,8 +885,20 @@ export async function activate(
       c = owned(await inspect());
       if (!c.State.Running) fail('CONTAINER_NOT_RUNNING');
     }
+  } else if (operation === 'sleep') {
+    if (s.kind !== 'native') fail('UNSUPPORTED_OPERATION');
+    c = owned(await inspect());
+    await progress('SWITCH_WAKE_ROUTE');
+    await routes.publishWake(s, { accessMode });
+    if (c.State.Running) {
+      await call(['stop', '--time', '10', containerName(s)], 30000);
+    }
+    if (owned(await inspect()).State.Running) fail('STOP_NOT_VERIFIED');
+    return 'SLEEPING';
   } else if (operation === 'start') {
-    if ((await routes.exists(s)) || !(await exists(path))) fail('START_STATE_CONFLICT');
+    const routeExists = await routes.exists(s);
+    const routeIsWake = routeExists && (await routes.isWake(s));
+    if ((routeExists && !routeIsWake) || !(await exists(path))) fail('START_STATE_CONFLICT');
     if (s.kind === 'native') {
       if (s.configuration) await loadConfiguration(s, root);
       if (s.storage) await checkStorage(s, root);
@@ -894,7 +966,11 @@ export async function activate(
   if (s.pwa) await pwaProbe(s, internal);
 
   await progress('PUBLISH_ROUTE');
-  await routes.publish(s, { accessMode });
+  if (operation === 'start' && (await routes.isWake(s))) {
+    await routes.publishLive(s, { accessMode });
+  } else {
+    await routes.publish(s, { accessMode });
+  }
   try {
     await probe(s, origin);
     if (s.pwa) await pwaProbe(s, origin);
@@ -903,6 +979,67 @@ export async function activate(
     await routes.remove(s);
     throw e;
   }
+  return 'RUNNING';
+}
+
+/**
+ * Fast-path iOS-style hibernation for a running native app.
+ * Atomically switches Traefik route to Core wake proxy BEFORE stopping container (zero 502 window).
+ */
+export async function hibernateApp(
+  s,
+  { instance, origin, hostRoot, accessMode = 'public', call = command, routes = installerRoutes(origin) }
+) {
+  if (!s || s.kind !== 'native') fail('UNSUPPORTED_OPERATION');
+  const raw = await call(['inspect', '--type', 'container', containerName(s)]);
+  const c = raw ? JSON.parse(raw)[0] : null;
+  assertNative(c, s, instance, hostRoot);
+  await routes.publishWake(s, { accessMode });
+  if (c.State?.Running) {
+    await call(['stop', '--time', '10', containerName(s)], 30000);
+  }
+  const afterRaw = await call(['inspect', '--type', 'container', containerName(s)]);
+  const after = afterRaw ? JSON.parse(afterRaw)[0] : null;
+  if (assertNative(after, s, instance, hostRoot).State?.Running) {
+    fail('STOP_NOT_VERIFIED');
+  }
+  return 'SLEEPING';
+}
+
+/**
+ * Fast-path on-demand wakeup for a hibernated native app.
+ * Reuses the stopped container, fast-polls internal health (300ms), and atomically restores the live route.
+ */
+export async function wakeApp(
+  s,
+  {
+    instance,
+    origin,
+    hostRoot,
+    accessMode = 'public',
+    call = command,
+    probe = health,
+    routes = installerRoutes(origin),
+  }
+) {
+  if (!s || s.kind !== 'native') fail('UNSUPPORTED_OPERATION');
+  const raw = await call(['inspect', '--type', 'container', containerName(s)]);
+  const c = raw ? JSON.parse(raw)[0] : null;
+  assertNative(c, s, instance, hostRoot);
+  if (!c.State?.Running) {
+    await call(['start', containerName(s)], 60000);
+    const startedRaw = await call(['inspect', '--type', 'container', containerName(s)]);
+    const started = startedRaw ? JSON.parse(startedRaw)[0] : null;
+    if (!assertNative(started, s, instance, hostRoot).State?.Running) {
+      fail('CONTAINER_NOT_RUNNING');
+    }
+  }
+  const internal = `http://${containerName(s)}:3000`;
+  await probe(s, internal, { attempts: 50, intervalMs: 300 });
+  if (s.database === 'postgresql' && s.readyPath) {
+    await probe({ ...s, healthPath: s.readyPath }, internal, { attempts: 25, intervalMs: 300 });
+  }
+  await routes.publishLive(s, { accessMode });
   return 'RUNNING';
 }
 

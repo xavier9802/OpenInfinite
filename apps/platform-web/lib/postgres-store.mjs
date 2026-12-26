@@ -82,15 +82,19 @@ export function postgresStore(sql) {
         }
         return out.value;
       }),
+    notify: async (channel, payload = '') => {
+      if (!/^[a-z][a-z0-9_]{1,40}$/.test(channel)) return;
+      await sql`SELECT pg_notify(${channel}, ${String(payload).slice(0, 128)})`.catch(() => {});
+    },
   };
 }
 
-export async function connectPostgres(env = process.env) {
+export async function connectPostgres(env = process.env, opts = {}) {
   if (!env.DATABASE_URL) throw Error('DATABASE_URL_REQUIRED');
   const { default: postgres } = await import('postgres');
   return postgres(env.DATABASE_URL, {
-    max: 2,
-    idle_timeout: 20,
+    max: Number.isInteger(opts.max) && opts.max >= 1 ? opts.max : 2,
+    idle_timeout: opts.idle_timeout ?? 20,
     connect_timeout: 8,
     prepare: false,
     connection: { statement_timeout: 15000, lock_timeout: 10000 },

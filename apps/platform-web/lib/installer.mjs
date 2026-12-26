@@ -6,6 +6,12 @@ import { actor, fail } from './catalog.mjs';
 import { MAX_PACKAGE } from '../../../packages/contracts/npkg2.mjs';
 import { validateConfigEnvelope } from '../../../packages/contracts/config-envelope.mjs';
 import { hostCapacityLimits, readHostMemInfo } from '../../../packages/contracts/host-capacity.mjs';
+import {
+  normalizeMemoryGovernance,
+  appSleepPolicy,
+  VALID_SLEEP_POLICIES,
+  VALID_IDLE_SLEEP_MINUTES,
+} from '../../../packages/contracts/memory-governance.mjs';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -35,17 +41,26 @@ const audit = (user, action, target) => ({
 export function resourceSummary(s, fs, env = process.env, memInfo = null) {
   const native = s.apps.filter((a) => a.installer?.kind === 'native');
   const activeNative = native.filter((a) => a.managed?.status === 'RUNNING');
+  const sleepingNative = native.filter((a) => a.managed?.status === 'SLEEPING');
+  const wakingNative = native.filter((a) => a.managed?.status === 'WAKING');
   const lim = hostCapacityLimits(env);
   const memOf = (a) => a.resourceOverride?.memory ?? a.installer.memory ?? 0;
   const cpuOf = (a) => a.resourceOverride?.cpu ?? a.installer.cpu ?? 0;
+  const liveApps = s.runtimeMetrics?.apps ?? {};
+  const liveAppMemoryMiB = Math.round(
+    activeNative.reduce((sum, a) => sum + (Number(liveApps[a.id]?.memMiB) || 0), 0) * 10
+  ) / 10;
   const limit = {
     containers: lim.maxApps,
     memoryMiB: lim.maxMemoryMiB,
     cpu: lim.maxCpu,
     maxAppMemoryMiB: lim.maxAppMemoryMiB,
     maxAppCpu: lim.maxAppCpu,
+    elasticAppMemoryMiB: lim.elasticAppMemoryMiB,
+    elasticAppCpu: lim.elasticAppCpu,
     maxInstalled: lim.maxInstalled,
     minFreeMiB: lim.minFreeMiB,
+    emergencyFreeMiB: lim.emergencyFreeMiB,
     profile: lim.profile,
     profileLabel: lim.label,
   };
@@ -64,11 +79,15 @@ export function resourceSummary(s, fs, env = process.env, memInfo = null) {
       cpu: Math.round(activeNative.reduce((n, a) => n + cpuOf(a), 0) * 100) / 100,
     },
     running: activeNative.length,
+    sleeping: sleepingNative.length,
+    waking: wakingNative.length,
+    liveAppMemoryMiB,
     static: s.apps.filter((a) => a.installer?.kind === 'static').length,
     diskFreeBytes: fs.bavail * fs.bsize,
     diskTotalBytes,
     diskReserveBytes: 5 * 1024 ** 3,
-    hostMemory: memInfo,
+    hostMemory: memInfo ?? s.runtimeMetrics?.hostMemory ?? null,
+    metricsSampledAt: s.runtimeMetrics?.sampledAt ?? null,
   };
 }
 
@@ -196,7 +215,8 @@ function parseApprovedCapabilities(raw) {
   return out;
 }
 
-function mapInstallerApp(a) {
+function mapInstallerApp(a, runtimeMetrics = null) {
+  const live = a.managed?.status === 'RUNNING' ? runtimeMetrics?.apps?.[a.id] ?? null : null;
   return {
     id: a.id,
     name: a.name,
@@ -239,6 +259,13 @@ function mapInstallerApp(a) {
     declaredMemory: a.installer.memory,
     declaredCpu: a.installer.cpu,
     resourceOverride: a.resourceOverride ?? null,
+    memoryMode: a.installer.kind === 'static' ? 'static' : a.resourceOverride?.mode === 'custom' ? 'custom' : 'auto',
+    sleepPolicy: a.installer.kind === 'native' ? appSleepPolicy(a) : null,
+    lastActiveAt: a.lastActiveAt ?? null,
+    lastSleptAt: a.lastSleptAt ?? null,
+    lastWokenAt: a.lastWokenAt ?? null,
+    liveMemMiB: live ? live.memMiB : a.managed?.status === 'SLEEPING' ? 0 : null,
+    liveCpuPercent: live ? live.cpuPercent : null,
     visibility: a.visibility || 'public',
   };
 }
@@ -247,6 +274,7 @@ function validateLifecycleTransition(a, operation, input) {
   const validOps = [
     'start',
     'stop',
+    'sleep',
     'uninstall',
     'rollback',
     'rollback-data',
@@ -295,9 +323,13 @@ function validateLifecycleTransition(a, operation, input) {
     if (operation === 'restore-data' && !a.storageSnapshot) return false;
   }
 
-  if (operation === 'start' && a.managed.status !== 'STOPPED') return false;
-  if (operation === 'stop' && a.managed.status !== 'RUNNING') return false;
-  if (operation === 'uninstall' && !['RUNNING', 'STOPPED', 'NEEDS_ATTENTION', 'INSTALLING', 'FAILED'].includes(a.managed.status)) {
+  if (operation === 'sleep' && (a.installer.kind !== 'native' || a.managed.status !== 'RUNNING')) return false;
+  if (operation === 'start' && !['STOPPED', 'SLEEPING'].includes(a.managed.status)) return false;
+  if (operation === 'stop' && !['RUNNING', 'SLEEPING', 'WAKING'].includes(a.managed.status)) return false;
+  if (
+    operation === 'uninstall' &&
+    !['RUNNING', 'STOPPED', 'SLEEPING', 'WAKING', 'NEEDS_ATTENTION', 'INSTALLING', 'FAILED'].includes(a.managed.status)
+  ) {
     return false;
   }
   if (['rollback', 'rollback-data'].includes(operation) && (!a.releaseArchive || !a.previousRelease || a.managed.status !== 'RUNNING')) {
@@ -354,12 +386,14 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
       }
       admin(s, req, env);
       const [fs, memInfo] = await Promise.all([statfsImpl(root), readHostMemInfo()]);
+      const lim = hostCapacityLimits(env);
       return json({
         job: isJobExpired(s.installerJob) ? null : publicInstallerJob(s.installerJob),
         history: (s.installerHistory ?? []).map(publicInstallerJob),
         configKey: s.installerConfigKey ?? null,
         resources: resourceSummary(s, fs, env, memInfo),
-        apps: s.apps.filter((a) => a.installer).map(mapInstallerApp),
+        memoryGovernance: normalizeMemoryGovernance(s.memoryGovernance, lim),
+        apps: s.apps.filter((a) => a.installer).map((a) => mapInstallerApp(a, s.runtimeMetrics)),
         retainedResources: s.retainedResources ?? [],
         deployTokens: (s.deployTokens ?? []).map(({ tokenHash, ...t }) => t),
         diagnostics: s.installerDiagnostics ?? null,
@@ -757,15 +791,53 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
           return { value: s.installerJob, audit: audit(u, 'installer-purge-retained', appId) };
         }
 
+        if (op === 'memory-governance-save') {
+          if (dt) fail('FORBIDDEN', 403);
+          const lim = hostCapacityLimits(env);
+          const current = normalizeMemoryGovernance(s.memoryGovernance, lim);
+          const idleMinutes =
+            input.idleSleepMinutes !== undefined ? Number(input.idleSleepMinutes) : current.idleSleepMinutes;
+          if (!Number.isInteger(idleMinutes) || !VALID_IDLE_SLEEP_MINUTES.includes(idleMinutes)) {
+            fail('MEMORY_GOVERNANCE_INVALID', 400);
+          }
+          const next = normalizeMemoryGovernance(
+            {
+              enabled: input.enabled !== undefined ? Boolean(input.enabled) : current.enabled,
+              elasticPool: input.elasticPool !== undefined ? Boolean(input.elasticPool) : current.elasticPool,
+              idleSleepMinutes: idleMinutes,
+              autoEvict: input.autoEvict !== undefined ? Boolean(input.autoEvict) : current.autoEvict,
+              wakeGraceSeconds: current.wakeGraceSeconds,
+            },
+            lim
+          );
+          s.memoryGovernance = next;
+          return { value: next, audit: audit(u, 'memory-governance-save', 'platform') };
+        }
+
+        if (op === 'set-sleep-policy') {
+          if (dt) fail('FORBIDDEN', 403);
+          const a = s.apps.find((x) => x.id === input.appId && x.installer?.kind === 'native');
+          if (!a) fail('APP_NOT_FOUND', 404);
+          if (!VALID_SLEEP_POLICIES.includes(input.sleepPolicy)) {
+            fail('SLEEP_POLICY_INVALID', 400);
+          }
+          a.sleepPolicy = input.sleepPolicy;
+          return {
+            value: { appId: a.id, sleepPolicy: a.sleepPolicy },
+            audit: audit(u, 'memory-sleep-policy', `${a.id}:${a.sleepPolicy}`),
+          };
+        }
+
         if (op === 'update-resources') {
           if (pending(j)) fail('INSTALLER_BUSY', 409);
           const a = s.apps.find((x) => x.id === input.id && x.installer?.kind === 'native');
-          if (!a || !['RUNNING', 'STOPPED'].includes(a.managed?.status)) {
+          if (!a || !['RUNNING', 'STOPPED', 'SLEEPING'].includes(a.managed?.status)) {
             fail('INSTALLER_STATE_CONFLICT', 409);
           }
           const lim = hostCapacityLimits(env);
-          const memory = Number(input.memory);
-          const cpu = Math.round(Number(input.cpu) * 100) / 100;
+          const isAuto = input.mode === 'auto';
+          const memory = isAuto ? lim.elasticAppMemoryMiB : Number(input.memory);
+          const cpu = isAuto ? lim.elasticAppCpu : Math.round(Number(input.cpu) * 100) / 100;
           if (
             !Number.isInteger(memory) ||
             memory < 128 ||
@@ -781,6 +853,7 @@ export async function installerHandler(req, store, env = process.env, { statfsIm
             id: randomUUID(),
             appId: a.id,
             operation: 'update-resources',
+            ...(isAuto ? { mode: 'auto' } : {}),
             memory,
             cpu,
             status: 'QUEUED',

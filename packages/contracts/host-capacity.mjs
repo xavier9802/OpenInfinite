@@ -9,10 +9,14 @@ export const HOST_PROFILES = {
     maxMemoryMiB: 2048,
     maxCpu: 2.4,
     minFreeMiB: 192,
+    emergencyFreeMiB: 160,
     maxAppMemoryMiB: 512,
     maxAppCpu: 1.0,
+    elasticAppMemoryMiB: 512,
+    elasticAppCpu: 0.75,
     maxInstalled: 0,
     pluginSwapMiB: 128,
+    defaultIdleSleepMinutes: 30,
   },
   'standard-4c8g': {
     profile: 'standard-4c8g',
@@ -21,10 +25,14 @@ export const HOST_PROFILES = {
     maxMemoryMiB: 5120,
     maxCpu: 3.2,
     minFreeMiB: 384,
+    emergencyFreeMiB: 256,
     maxAppMemoryMiB: 2048,
     maxAppCpu: 2.0,
+    elasticAppMemoryMiB: 768,
+    elasticAppCpu: 1.5,
     maxInstalled: 0,
     pluginSwapMiB: 128,
+    defaultIdleSleepMinutes: 30,
   },
   'pro-8c16g': {
     profile: 'pro-8c16g',
@@ -33,10 +41,14 @@ export const HOST_PROFILES = {
     maxMemoryMiB: 12288,
     maxCpu: 6.4,
     minFreeMiB: 512,
+    emergencyFreeMiB: 384,
     maxAppMemoryMiB: 2048,
     maxAppCpu: 4.0,
+    elasticAppMemoryMiB: 1024,
+    elasticAppCpu: 2.0,
     maxInstalled: 0,
     pluginSwapMiB: 0,
+    defaultIdleSleepMinutes: 30,
   },
 };
 
@@ -58,17 +70,24 @@ export function liteCapacityLimits(env = process.env) {
   };
   const maxMemoryMiB = posInt(env?.NP_LITE_MAX_MEMORY_MIB, base.maxMemoryMiB, 256, 32768);
   const maxCpu = posNum(env?.NP_LITE_MAX_CPU, base.maxCpu, 0.5, 32);
+  const maxAppMemoryMiB = Math.min(posInt(env?.NP_MAX_APP_MEMORY_MIB, base.maxAppMemoryMiB, 128, 2048), maxMemoryMiB);
+  const maxAppCpu = Math.min(posNum(env?.NP_MAX_APP_CPU, base.maxAppCpu, 0.1, 4.0), maxCpu);
+  const minFreeMiB = posInt(env?.NP_HOST_MIN_FREE_MIB, base.minFreeMiB, 128, 2048);
   return {
     profile: base.profile,
     label: base.label,
     maxApps: posInt(env?.NP_LITE_MAX_APPS, base.maxApps, 0, 64),
     maxMemoryMiB,
     maxCpu,
-    minFreeMiB: posInt(env?.NP_HOST_MIN_FREE_MIB, base.minFreeMiB, 128, 2048),
-    maxAppMemoryMiB: Math.min(posInt(env?.NP_MAX_APP_MEMORY_MIB, base.maxAppMemoryMiB, 128, 2048), maxMemoryMiB),
-    maxAppCpu: Math.min(posNum(env?.NP_MAX_APP_CPU, base.maxAppCpu, 0.1, 4.0), maxCpu),
+    minFreeMiB,
+    emergencyFreeMiB: Math.min(posInt(env?.NP_HOST_EMERGENCY_FREE_MIB, base.emergencyFreeMiB, 96, 2048), minFreeMiB),
+    maxAppMemoryMiB,
+    maxAppCpu,
+    elasticAppMemoryMiB: Math.min(posInt(env?.NP_ELASTIC_APP_MEMORY_MIB, base.elasticAppMemoryMiB, 128, 2048), maxAppMemoryMiB),
+    elasticAppCpu: Math.min(posNum(env?.NP_ELASTIC_APP_CPU, base.elasticAppCpu, 0.1, 4.0), maxAppCpu),
     maxInstalled: posInt(env?.NP_MAX_INSTALLED_APPS, base.maxInstalled, 0, 256),
     pluginSwapMiB: posInt(env?.NP_PLUGIN_SWAP_MIB, base.pluginSwapMiB, 0, 512),
+    defaultIdleSleepMinutes: posInt(env?.NP_DEFAULT_IDLE_SLEEP_MINUTES, base.defaultIdleSleepMinutes, 0, 1440),
   };
 }
 

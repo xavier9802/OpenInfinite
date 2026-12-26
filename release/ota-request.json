@@ -1,9 +1,9 @@
 {
-  "version": "1.2.1",
+  "version": "1.2.2",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "OpenInfinite V1.2.1：推出内置远程 Streamable HTTP MCP（`/api/mcp`）、平台级细粒度限权 Agent 密钥（`oi_mcp_*` + 后台全局紧急熔断）、`openinfinite_deploy_static` 一句话新建/更新零内存静态 AI 插件，以及管理后台「MCP 与开发」纯本地一条命令自动写入 Antigravity / Cursor / Claude Code 配置，同时强化后台同域防越权与宿主机限流/防覆盖护栏。",
+  "notes": "OpenInfinite V1.2.2：类 iOS 内存机制专项治理——引入弹性共享内存池（告别逐应用手配内存）、空闲 30 分钟自动休眠释放 100% 容器内存、零迁移透明按需唤醒与高阶能量核唤醒动画、内存压力 LRU 自动让位（Jetsam 守护）及应用级「智能休眠 / 常驻后台」策略。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null
