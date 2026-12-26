@@ -183,7 +183,7 @@ test('v1.2.2: elastic checkCapacity governs by real MemAvailable rather than sta
   );
 });
 
-test('v1.2.2: wakeRoute preserves forwardAuth before rewrite and installerRoutes swaps live/wake atomically', async (t) => {
+test('v1.2.2: wakeRoute routes directly to core with forwardAuth for private apps and installerRoutes swaps live/wake atomically', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'oi-wake-routes-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
 
@@ -196,18 +196,11 @@ test('v1.2.2: wakeRoute preserves forwardAuth before rewrite and installerRoutes
 
   const pubWake = wakeRoute(spec, 'https://oi.example.com', { accessMode: 'public' });
   assert.equal(pubWake.http.services['np-app-medkb'].loadBalancer.servers[0].url, 'http://core:3000');
-  assert.deepEqual(pubWake.http.routers['np-app-medkb'].middlewares, ['np-app-medkb-wake-rewrite']);
-  assert.equal(
-    pubWake.http.middlewares['np-app-medkb-wake-rewrite'].replacePathRegex.replacement,
-    '/api/runtime/wake/medkb/$1'
-  );
+  assert.equal(pubWake.http.routers['np-app-medkb'].middlewares, undefined);
 
-  // Private app MUST apply forwardAuth BEFORE wake rewrite so anonymous scanners cannot wake it
+  // Private app MUST apply forwardAuth so anonymous scanners cannot wake it
   const privWake = wakeRoute(spec, 'https://oi.example.com', { accessMode: 'authenticated' });
-  assert.deepEqual(privWake.http.routers['np-app-medkb'].middlewares, [
-    'np-app-medkb-auth',
-    'np-app-medkb-wake-rewrite',
-  ]);
+  assert.deepEqual(privWake.http.routers['np-app-medkb'].middlewares, ['np-app-medkb-auth']);
 
   const routes = installerRoutes('https://oi.example.com', dir);
   await routes.publish(spec, { accessMode: 'authenticated' });
@@ -219,6 +212,35 @@ test('v1.2.2: wakeRoute preserves forwardAuth before rewrite and installerRoutes
   assert.equal(await routes.isWake(spec), false);
   await routes.remove(spec);
   assert.equal(await routes.exists(spec), false);
+
+  // Verify legacy v1.2.2 replacePathRegex wake route already on disk upgrades cleanly without ownership mismatch
+  const { writeFile } = await import('node:fs/promises');
+  const legacyV122Wake = {
+    http: {
+      routers: {
+        'np-app-medkb': {
+          rule: 'Host(`oi.example.com`) && (Path(`/apps/medkb`) || PathPrefix(`/apps/medkb/`))',
+          entryPoints: ['websecure'],
+          priority: 100,
+          service: 'np-app-medkb',
+          tls: { certResolver: 'le' },
+          middlewares: ['np-app-medkb-wake-rewrite'],
+        },
+      },
+      services: { 'np-app-medkb': { loadBalancer: { servers: [{ url: 'http://core:3000' }] } } },
+      middlewares: {
+        'np-app-medkb-wake-rewrite': {
+          replacePathRegex: { regex: '^/apps/medkb(?:/(.*))?$', replacement: '/api/runtime/wake/medkb/$1' },
+        },
+      },
+    },
+  };
+  await writeFile(join(dir, 'np-app-medkb.yml'), JSON.stringify(legacyV122Wake, null, 2) + '\n');
+  assert.equal(await routes.owned(spec), true);
+  assert.equal(await routes.isWake(spec), true);
+  await routes.publishLive(spec, { accessMode: 'public' });
+  assert.equal(await routes.isWake(spec), false);
+  await routes.remove(spec);
 });
 
 test('v1.2.2: SLEEPING and WAKING apps remain seamlessly clickable in portal directory and adminEntry', () => {

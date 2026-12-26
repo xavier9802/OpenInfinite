@@ -3,6 +3,7 @@ export default {
   output: 'standalone',
   outputFileTracingRoot: fileURLToPath(new URL('../..', import.meta.url)),
   poweredByHeader: false,
+  skipTrailingSlashRedirect: true,
   serverExternalPackages: ['postgres'],
   async redirects() {
     return [
