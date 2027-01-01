@@ -175,9 +175,8 @@ async function enqueueWake(store, slug, appId) {
 export function renderWakeLoadingPage({ appName, slug, targetUrl, version }) {
   const safeName = safeHtml(appName || slug);
   const safeSlug = safeHtml(slug);
-  const safeTarget = safeHtml(targetUrl || `/apps/${slug}/`);
+  const safeRoute = safeHtml(`/apps/${slug}`);
   const safeVer = safeHtml(version || '');
-  const initialChar = safeHtml([...(appName || slug || 'O')][0]?.toUpperCase() || 'O');
   const pollUrl = `/api/wake/${encodeURIComponent(slug)}?poll=1`;
 
   const html = `<!doctype html>
@@ -189,473 +188,328 @@ export function renderWakeLoadingPage({ appName, slug, targetUrl, version }) {
 <title>正在唤醒 ${safeName} · OpenInfinite</title>
 <style>
   :root {
-    --bg-0: #050814;
-    --bg-1: #0b1224;
-    --cyan: #38bdf8;
-    --indigo: #818cf8;
-    --mint: #34d399;
-    --amber: #fbbf24;
-    --rose: #fb7185;
-    --ink: #f8fafc;
-    --muted: #94a3b8;
-    --card: rgba(15, 23, 42, 0.72);
-    --line: rgba(148, 163, 184, 0.16);
+    --ink: #171717;
+    --paper: #ffffff;
+    --mist: #f5f5f3;
+    --muted: #606060;
+    --line: #dcdcd8;
+    --blue: #2458d3;
+    --green: #176b43;
+    --err: #b91c1c;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: Inter, "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, sans-serif;
   }
   * { box-sizing: border-box; }
   html, body {
     margin: 0;
     min-height: 100%;
-    font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    background: var(--bg-0);
+    background: var(--mist);
     color: var(--ink);
-    overflow-x: hidden;
+    font-family: var(--sans);
     -webkit-font-smoothing: antialiased;
   }
   body {
     display: grid;
     place-items: center;
     padding: 24px 16px;
-    background:
-      radial-gradient(900px 540px at 18% 12%, rgba(56, 189, 248, 0.15), transparent 60%),
-      radial-gradient(840px 520px at 84% 88%, rgba(129, 140, 248, 0.16), transparent 58%),
-      radial-gradient(620px 360px at 50% 45%, rgba(52, 211, 153, 0.08), transparent 65%),
-      linear-gradient(160deg, var(--bg-0) 0%, var(--bg-1) 100%);
   }
-  .grid-bg {
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    background-image:
-      linear-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
-    background-size: 36px 36px;
-    mask-image: radial-gradient(circle at 50% 46%, black 22%, transparent 78%);
-    -webkit-mask-image: radial-gradient(circle at 50% 46%, black 22%, transparent 78%);
-  }
-  .stage {
-    position: relative;
-    width: min(470px, 100%);
-    padding: 34px 28px 28px;
-    border-radius: 28px;
-    background: var(--card);
-    border: 1px solid var(--line);
-    box-shadow:
-      0 28px 90px rgba(2, 6, 23, 0.72),
-      inset 0 1px 0 rgba(255, 255, 255, 0.08);
-    backdrop-filter: blur(22px);
-    -webkit-backdrop-filter: blur(22px);
-    text-align: center;
-    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
-  }
-  .stage.ignited {
-    transform: scale(1.03);
-    opacity: 0;
-  }
-  .brand-row {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 5px 12px;
-    border-radius: 999px;
-    border: 1px solid rgba(56, 189, 248, 0.25);
-    background: rgba(56, 189, 248, 0.08);
+  .mono {
+    font-family: var(--mono);
     font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    color: #bae6fd;
+    letter-spacing: 0.09em;
     text-transform: uppercase;
   }
-  .dot-live {
+  .card {
+    width: min(640px, 100%);
+    background: var(--paper);
+    border: 1px solid var(--line);
+    transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .card.exiting {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 28px;
+    border-bottom: 1px solid var(--line);
+  }
+  .meta-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: var(--ink);
+  }
+  .dot {
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--cyan);
-    box-shadow: 0 0 10px var(--cyan);
-    animation: pulse-dot 1.4s ease-in-out infinite;
+    background: var(--blue);
+    flex-shrink: 0;
+    transition: background 0.25s ease;
   }
-  .stage.ready .dot-live {
-    background: var(--mint);
-    box-shadow: 0 0 14px var(--mint);
-  }
-  .stage.failed .dot-live {
-    background: var(--rose);
-    box-shadow: 0 0 12px var(--rose);
-    animation: none;
-  }
-  .orb-wrap {
-    position: relative;
-    width: 280px;
-    height: 156px;
-    margin: 22px auto 12px;
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    user-select: none;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .orb-svg {
-    width: 280px;
-    height: 156px;
-    overflow: visible;
-    filter: drop-shadow(0 0 18px rgba(56, 189, 248, 0.24));
-  }
-  .track-ghost {
-    fill: none;
-    stroke: rgba(148, 163, 184, 0.16);
-    stroke-width: 6;
-    stroke-linecap: round;
-  }
-  .track-glow {
-    fill: none;
-    stroke: url(#oi-grad);
-    stroke-width: 3.5;
-    stroke-linecap: round;
-    stroke-dasharray: 120 340;
-    animation: flow 2.8s linear infinite;
-  }
-  .stage.ready .track-glow {
-    stroke: var(--mint);
-    stroke-dasharray: 460 0;
-    stroke-width: 4.5;
-    transition: all 0.3s ease;
-  }
-  .core-badge {
-    position: absolute;
-    width: 58px;
-    height: 58px;
-    border-radius: 18px;
-    background: linear-gradient(145deg, rgba(30, 41, 59, 0.95), rgba(15, 23, 42, 0.92));
-    border: 1px solid rgba(148, 163, 184, 0.28);
-    box-shadow:
-      0 10px 28px rgba(2, 6, 23, 0.65),
-      0 0 26px rgba(56, 189, 248, 0.26),
-      inset 0 1px 0 rgba(255, 255, 255, 0.14);
-    display: grid;
-    place-items: center;
-    font-size: 24px;
-    font-weight: 800;
-    color: #fff;
-    animation: float-core 3.2s ease-in-out infinite;
-    transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.3s ease, border-color 0.3s ease;
-  }
-  .orb-wrap:active .core-badge {
-    transform: scale(0.92);
-  }
-  .stage.ready .core-badge {
-    border-color: rgba(52, 211, 153, 0.7);
-    box-shadow: 0 0 42px rgba(52, 211, 153, 0.55);
-    transform: scale(1.1);
-  }
-  .sonar {
-    position: absolute;
-    width: 68px;
-    height: 68px;
-    border-radius: 22px;
-    border: 1.5px solid rgba(56, 189, 248, 0.42);
-    pointer-events: none;
-    animation: sonar-ring 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-  }
-  .sonar.s2 {
-    animation-delay: 1.2s;
-    border-color: rgba(129, 140, 248, 0.35);
-  }
-  .burst {
-    position: absolute;
-    width: 64px;
-    height: 64px;
-    border-radius: 50%;
-    border: 2px solid var(--mint);
-    pointer-events: none;
-    animation: burst-out 0.65s ease-out forwards;
-  }
-  h1 {
-    margin: 6px 0 6px;
-    font-size: 22px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: #fff;
-  }
-  .subtitle {
-    margin: 0 auto 20px;
-    min-height: 22px;
-    max-width: 360px;
-    font-size: 13.5px;
-    line-height: 1.5;
+  .card.ready .dot { background: var(--green); }
+  .card.failed .dot { background: var(--err); }
+  .timer {
     color: var(--muted);
-    transition: opacity 0.25s ease;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
-  .stepper {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-    margin: 0 0 18px;
+  .center {
+    padding: 44px 28px 36px;
   }
-  .step {
-    padding: 10px 8px;
-    border-radius: 14px;
-    background: rgba(15, 23, 42, 0.55);
-    border: 1px solid rgba(148, 163, 184, 0.12);
-    font-size: 12px;
-    color: #64748b;
-    transition: all 0.28s ease;
+  .logo-stage {
+    width: 124px;
+    margin-bottom: 26px;
   }
-  .step .k {
-    display: block;
-    font-size: 10px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    opacity: 0.7;
-    margin-bottom: 3px;
+  .ccvv-seg {
+    fill: transparent;
+    stroke: var(--ink);
+    stroke-width: 2.2;
+    stroke-dasharray: 420;
+    stroke-dashoffset: 420;
+    animation: ccvv-draw 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   }
-  .step.active {
-    color: #e0f2fe;
-    border-color: rgba(56, 189, 248, 0.45);
-    background: rgba(56, 189, 248, 0.12);
-    box-shadow: 0 0 18px rgba(56, 189, 248, 0.14);
+  .ccvv-seg.s2 { animation-delay: 0.16s; }
+  .ccvv-seg.s3 { animation-delay: 0.32s; }
+  .ccvv-seg.s4 { animation-delay: 0.48s; }
+  .card.ready .ccvv-seg {
+    animation: none;
+    stroke-dashoffset: 0;
+    fill: var(--ink);
+    transition: fill 0.25s ease;
   }
-  .step.done {
-    color: #d1fae5;
-    border-color: rgba(52, 211, 153, 0.4);
-    background: rgba(52, 211, 153, 0.1);
+  .card.failed .ccvv-seg {
+    animation: none;
+    stroke-dashoffset: 0;
+    stroke: var(--muted);
+    fill: transparent;
   }
-  .meter {
+  @keyframes ccvv-draw {
+    0% { stroke-dashoffset: 420; fill: transparent; opacity: 1; }
+    42% { stroke-dashoffset: 0; fill: transparent; opacity: 1; }
+    64% { stroke-dashoffset: 0; fill: #171717; opacity: 1; }
+    84% { stroke-dashoffset: 0; fill: #171717; opacity: 1; }
+    100% { stroke-dashoffset: 0; fill: transparent; opacity: 0.22; }
+  }
+  .app-name {
+    margin: 0 0 8px;
+    font-size: clamp(26px, 4.5vw, 36px);
+    font-weight: 750;
+    letter-spacing: -0.04em;
+    line-height: 1.12;
+    color: var(--ink);
+  }
+  .sub {
+    margin: 0 0 30px;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--muted);
+    min-height: 22px;
+  }
+  .caliper {
     position: relative;
-    height: 6px;
-    border-radius: 999px;
-    background: rgba(148, 163, 184, 0.14);
+    height: 28px;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    background-image: repeating-linear-gradient(
+      to right,
+      var(--line) 0,
+      var(--line) 1px,
+      transparent 1px,
+      transparent 10px
+    );
     overflow: hidden;
-    margin-bottom: 14px;
   }
-  .meter-fill {
-    height: 100%;
-    width: 18%;
-    border-radius: 999px;
-    background: linear-gradient(90deg, var(--cyan), var(--indigo), var(--mint));
-    background-size: 200% 100%;
-    animation: shimmer 1.8s linear infinite;
-    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  .caliper-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 16%;
+    background: rgba(23, 23, 23, 0.055);
+    border-right: 2px solid var(--ink);
+    transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .meta-foot {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    font-size: 12px;
-    color: #64748b;
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  .caliper-dot {
+    position: absolute;
+    right: -4px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--blue);
+    transition: background 0.25s ease;
   }
-  .pill-mem {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 3px 9px;
-    border-radius: 999px;
-    background: rgba(52, 211, 153, 0.1);
-    border: 1px solid rgba(52, 211, 153, 0.25);
-    color: #6ee7b7;
-    font-family: inherit;
-    font-size: 11px;
-  }
+  .card.ready .caliper-dot { background: var(--green); }
+  .card.failed .caliper-dot { background: var(--err); }
   .err-box {
     display: none;
-    margin-top: 16px;
-    padding: 14px;
-    border-radius: 16px;
-    background: rgba(251, 113, 133, 0.1);
-    border: 1px solid rgba(251, 113, 133, 0.3);
-    text-align: left;
-    font-size: 13px;
-    color: #fecdd3;
+    margin-top: 22px;
+    padding: 16px 18px;
+    border: 1px solid #e4c1c1;
+    background: #fdf8f8;
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: #5c1919;
   }
-  .stage.failed .err-box { display: block; }
+  .card.failed .err-box { display: block; }
   .err-actions {
     display: flex;
     gap: 10px;
-    margin-top: 12px;
+    margin-top: 14px;
     flex-wrap: wrap;
   }
   .btn {
     appearance: none;
-    border: 0;
-    border-radius: 10px;
-    padding: 9px 14px;
-    font-size: 13px;
-    font-weight: 600;
+    border: 1px solid var(--ink);
+    border-radius: 4px;
+    padding: 9px 15px;
+    font: 500 13px/1 var(--sans);
     cursor: pointer;
     text-decoration: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
   }
-  .btn-primary {
-    background: linear-gradient(135deg, #0ea5e9, #6366f1);
-    color: #fff;
+  .btn-ink { background: var(--ink); color: #fff; }
+  .btn-ink:hover { opacity: 0.88; }
+  .btn-line { background: var(--paper); color: var(--ink); border-color: var(--line); }
+  .btn-line:hover { border-color: var(--ink); }
+  .foot {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid var(--line);
   }
-  .btn-ghost {
-    background: rgba(148, 163, 184, 0.14);
-    color: #e2e8f0;
+  .cell {
+    padding: 14px 20px;
+    border-right: 1px solid var(--line);
+    min-width: 0;
   }
-  @keyframes flow {
-    from { stroke-dashoffset: 460; }
-    to { stroke-dashoffset: 0; }
+  .cell:last-child { border-right: 0; }
+  .cell span {
+    display: block;
+    color: var(--muted);
+    margin-bottom: 3px;
   }
-  @keyframes float-core {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-5px); }
+  .cell strong {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    font-family: var(--mono);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  @keyframes pulse-dot {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.45; transform: scale(0.82); }
-  }
-  @keyframes sonar-ring {
-    0% { transform: scale(0.95); opacity: 0.65; }
-    100% { transform: scale(1.95); opacity: 0; }
-  }
-  @keyframes burst-out {
-    0% { transform: scale(0.8); opacity: 0.9; }
-    100% { transform: scale(2.4); opacity: 0; }
-  }
-  @keyframes shimmer {
-    from { background-position: 200% 0; }
-    to { background-position: 0% 0; }
+  @media (max-width: 560px) {
+    .meta { padding: 12px 18px; }
+    .center { padding: 32px 18px 28px; }
+    .foot { grid-template-columns: 1fr; }
+    .cell { padding: 11px 18px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .cell:last-child { border-bottom: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .track-glow, .core-badge, .sonar, .dot-live, .meter-fill { animation: none !important; }
+    .ccvv-seg { animation: none !important; stroke-dashoffset: 0; fill: var(--ink); }
+    .caliper-fill, .card { transition: none !important; }
   }
 </style>
 </head>
 <body>
-<div class="grid-bg" aria-hidden="true"></div>
-<main class="stage" id="stage" role="status" aria-live="polite">
-  <div class="brand-row">
-    <span class="dot-live"></span>
-    <span>OpenInfinite · 智能休眠唤醒</span>
-  </div>
+<article class="card" id="card" role="status" aria-live="polite">
+  <header class="meta">
+    <span class="mono meta-left">
+      <i class="dot" aria-hidden="true"></i>
+      <span>CCVV / OPENINFINITE · RUNTIME WAKE</span>
+    </span>
+    <span class="mono timer" id="timer">0.0s</span>
+  </header>
 
-  <div class="orb-wrap" id="orb" title="轻点能量核加速共鸣 ✨">
-    <div class="sonar"></div>
-    <div class="sonar s2"></div>
-    <svg class="orb-svg" viewBox="0 0 280 156" aria-hidden="true">
-      <defs>
-        <linearGradient id="oi-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-          <stop offset="0%" stop-color="#38bdf8"/>
-          <stop offset="50%" stop-color="#818cf8"/>
-          <stop offset="100%" stop-color="#34d399"/>
-        </linearGradient>
-        <filter id="oi-bloom" x="-30%" y="-30%" width="160%" height="160%">
-          <feGaussianBlur stdDeviation="3.2" result="blur"/>
-          <feMerge>
-            <feMergeNode in="blur"/>
-            <feMergeNode in="SourceGraphic"/>
-          </feMerge>
-        </filter>
-        <path id="oi-inf-path" d="M 140 78 C 176 26, 248 26, 248 78 C 248 130, 176 130, 140 78 C 104 26, 32 26, 32 78 C 32 130, 104 130, 140 78 Z"/>
-      </defs>
-      <use href="#oi-inf-path" class="track-ghost"/>
-      <use href="#oi-inf-path" class="track-glow" filter="url(#oi-bloom)"/>
-      <circle r="5.5" fill="#38bdf8" filter="url(#oi-bloom)">
-        <animateMotion dur="2.6s" repeatCount="indefinite" rotate="auto">
-          <mpath href="#oi-inf-path"/>
-        </animateMotion>
-      </circle>
-      <circle r="4.2" fill="#34d399" filter="url(#oi-bloom)">
-        <animateMotion dur="2.6s" begin="-1.3s" repeatCount="indefinite" rotate="auto">
-          <mpath href="#oi-inf-path"/>
-        </animateMotion>
-      </circle>
-    </svg>
-    <div class="core-badge" id="coreBadge">${initialChar}</div>
-  </div>
-
-  <h1 id="title">正在唤醒「${safeName}」</h1>
-  <p class="subtitle" id="sub">已为你省下 100% 闲置内存，正在瞬时恢复服务现场…</p>
-
-  <div class="stepper" aria-hidden="true">
-    <div class="step active" id="st1"><span class="k">01</span>唤醒休眠舱</div>
-    <div class="step" id="st2"><span class="k">02</span>健康自检</div>
-    <div class="step" id="st3"><span class="k">03</span>热切通道</div>
-  </div>
-
-  <div class="meter"><div class="meter-fill" id="fill"></div></div>
-
-  <div class="meta-foot">
-    <span class="pill-mem">⚡ 0 MiB 闲置休眠</span>
-    <span id="timer">0.0s · ${safeSlug}${safeVer ? ' v' + safeVer : ''}</span>
-  </div>
-
-  <div class="err-box" id="errBox">
-    <strong style="display:block;margin-bottom:4px">唤醒暂未完成</strong>
-    <div id="errText"></div>
-    <div class="err-actions">
-      <button class="btn btn-primary" id="retryBtn" type="button">重试唤醒</button>
-      <a class="btn btn-ghost" href="/admin">前往管理后台</a>
-      <a class="btn btn-ghost" href="/applications">返回应用中心</a>
+  <section class="center">
+    <div class="logo-stage">
+      <svg viewBox="62 188 170 80" width="124" height="58" role="img" aria-label="CCVV">
+        <path class="ccvv-seg s1" d="M64.7333 257.1113 L87.0138 205.0540 C90.3455 197.5577 95.3430 190.8944 102.6310 190.8944 L138.2382 190.8944 C143.8604 190.8944 148.8579 196.7248 155.7295 203.1799 L147.6085 212.1338 L140.3205 204.8458 C139.2099 203.8740 137.9606 203.3882 136.5724 203.3882 L109.5026 203.3882 C107.1426 203.3882 105.4074 204.5681 104.2968 206.9281 L84.0986 257.1113 L64.7333 257.1113 Z"/>
+        <path class="ccvv-seg s2" d="M95.9677 247.7410 L110.3355 215.0490 L144.9015 215.0490 L135.1148 226.0851 L121.1634 226.0851 L110.9602 247.7410 L95.9677 247.7410 Z"/>
+        <path class="ccvv-seg s3" d="M87.2220 265.8569 L94.3018 253.9879 L102.2145 253.9879 C113.2507 253.9879 120.3305 247.5328 129.4926 237.7460 L158.6447 205.0540 C166.5574 196.3084 171.5549 190.8944 178.0100 190.8944 L211.7431 190.8944 C220.4888 190.8944 229.2344 199.8483 229.0262 208.1774 C229.0262 209.9821 228.6097 211.7867 227.7768 213.5914 L214.2419 247.7410 C210.0773 258.1525 201.9564 265.8569 190.0873 265.8569 L168.8479 265.8569 C163.6422 265.8569 160.1023 263.7747 156.3541 259.4018 L144.6933 244.8258 L154.8965 233.5814 L165.7245 246.2834 C169.0561 250.6562 172.1796 253.9879 176.9688 253.9879 L191.5449 253.9879 L212.7843 203.3882 L181.7581 203.3882 C179.0511 203.3882 174.8866 207.1363 168.8479 213.7996 L129.2843 257.1113 C123.8704 262.9417 117.6235 265.8569 110.3355 265.8569 L87.2220 265.8569 Z"/>
+        <path class="ccvv-seg s4" d="M165.0998 245.6587 L180.0923 215.0490 L196.7506 215.0490 L182.1746 245.6587 L165.0998 245.6587 Z"/>
+      </svg>
     </div>
-  </div>
-</main>
+
+    <h1 class="app-name">${safeName}</h1>
+    <p class="sub" id="sub">正在从 0 MiB 休眠态拉起容器实例，完成后自动跳转。</p>
+
+    <div class="caliper" aria-hidden="true">
+      <div class="caliper-fill" id="fill"><span class="caliper-dot"></span></div>
+    </div>
+
+    <div class="err-box" id="errBox">
+      <strong style="display:block;margin-bottom:4px">服务唤醒未完成</strong>
+      <div id="errText"></div>
+      <div class="err-actions">
+        <button class="btn btn-ink" id="retryBtn" type="button">重试唤醒</button>
+        <a class="btn btn-line" href="/admin">管理控制台</a>
+        <a class="btn btn-line" href="/applications">应用中心</a>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="cell">
+      <span class="mono">STATE</span>
+      <strong id="stateLabel">CONTAINER START</strong>
+    </div>
+    <div class="cell">
+      <span class="mono">IDLE FOOTPRINT</span>
+      <strong>0 MiB RAM</strong>
+    </div>
+    <div class="cell">
+      <span class="mono">ROUTE${safeVer ? ' · V' + safeVer : ''}</span>
+      <strong title="${safeRoute}">${safeRoute}</strong>
+    </div>
+  </footer>
+</article>
 <script>
 (function(){
   var pollUrl = ${JSON.stringify(pollUrl)};
   var targetUrl = ${JSON.stringify(targetUrl || `/apps/${slug}/`)};
-  var stage = document.getElementById('stage');
+  var card = document.getElementById('card');
   var sub = document.getElementById('sub');
-  var title = document.getElementById('title');
   var fill = document.getElementById('fill');
   var timer = document.getElementById('timer');
-  var orb = document.getElementById('orb');
+  var stateLabel = document.getElementById('stateLabel');
   var errText = document.getElementById('errText');
   var retryBtn = document.getElementById('retryBtn');
-  var s1 = document.getElementById('st1'), s2 = document.getElementById('st2'), s3 = document.getElementById('st3');
-  var quips = [
-    '已为你省下 100% 闲置内存，正在瞬时恢复服务现场…',
-    '休眠舱舱门开启，正在注入 Node.js 运行算力…',
-    '正在执行毫秒级健康探针与数据库握手…',
-    '几乎就绪，正在为你接入同域高速通道…'
-  ];
-  var tapQuips = [
-    '能量核共鸣 +1 ⚡ 马上就好！',
-    '正在全速唤醒，省内存和丝滑体验我全都要 ✨',
-    '就像唤醒 iOS 后台 App 一样优雅…'
-  ];
   var started = performance.now();
   var stopped = false;
-  var taps = 0;
-  var suffix = ${JSON.stringify(` · ${slug}${version ? ' v' + version : ''}`)};
 
   function tickClock(){
     if(stopped) return;
     var sec = (performance.now() - started) / 1000;
-    timer.textContent = sec.toFixed(1) + 's' + suffix;
-    if(sec > 0.7 && !s2.classList.contains('done')){
-      s1.className = 'step done'; s2.className = 'step active';
-      fill.style.width = Math.min(62, 24 + sec * 14) + '%';
-    }
-    if(sec > 2.2 && !s3.classList.contains('done')){
-      s2.className = 'step done'; s3.className = 'step active';
-      fill.style.width = Math.min(88, 56 + sec * 8) + '%';
-    }
-    if(taps === 0){
-      var idx = Math.min(quips.length - 1, Math.floor(sec / 1.4));
-      if(sub.textContent !== quips[idx]) sub.textContent = quips[idx];
+    timer.textContent = sec.toFixed(1) + 's';
+    if(sec < 0.9){
+      stateLabel.textContent = 'CONTAINER START';
+      fill.style.width = Math.min(34, 16 + sec * 20) + '%';
+    } else if(sec < 2.2){
+      stateLabel.textContent = 'HEALTH CHECK';
+      sub.textContent = '容器已启动，正在执行内部健康探针…';
+      fill.style.width = Math.min(68, 34 + (sec - 0.9) * 26) + '%';
+    } else {
+      stateLabel.textContent = 'ROUTING';
+      sub.textContent = '健康检查接近完成，正在接入同域网关通道…';
+      fill.style.width = Math.min(90, 68 + (sec - 2.2) * 8) + '%';
     }
     requestAnimationFrame(tickClock);
   }
   requestAnimationFrame(tickClock);
 
-  orb.addEventListener('click', function(){
-    if(stopped) return;
-    var b = document.createElement('div');
-    b.className = 'burst';
-    orb.appendChild(b);
-    setTimeout(function(){ b.remove(); }, 680);
-    sub.textContent = tapQuips[taps % tapQuips.length];
-    taps++;
-  });
-
   function showFail(msg){
     stopped = true;
-    stage.classList.add('failed');
-    title.textContent = '唤醒受阻';
-    sub.textContent = '请检查宿主机可用内存或稍后重试';
+    card.classList.add('failed');
+    stateLabel.textContent = 'FAILED';
+    sub.textContent = '当前未能完成唤醒，请查看下方原因或重试。';
     errText.textContent = msg || '服务启动超时，请点击重试。';
     fill.style.width = '100%';
   }
@@ -672,15 +526,14 @@ export function renderWakeLoadingPage({ appName, slug, targetUrl, version }) {
         var d = res.data || {};
         if(d.ready){
           stopped = true;
-          s1.className = 'step done'; s2.className = 'step done'; s3.className = 'step done';
+          card.classList.add('ready');
+          stateLabel.textContent = 'READY';
+          sub.textContent = '服务已就绪，正在进入 ' + ${JSON.stringify(appName || slug)} + '。';
           fill.style.width = '100%';
-          stage.classList.add('ready');
-          title.textContent = '唤醒完成 · 正在进入';
-          sub.textContent = '高速通道已就绪，正在为你无缝跳转…';
           setTimeout(function(){
-            stage.classList.add('ignited');
+            card.classList.add('exiting');
             setTimeout(function(){ window.location.replace(targetUrl); }, 200);
-          }, 180);
+          }, 160);
           return;
         }
         if(d.error){
@@ -688,10 +541,10 @@ export function renderWakeLoadingPage({ appName, slug, targetUrl, version }) {
           return;
         }
         if(performance.now() - started > 30000){
-          showFail('等待唤醒超过 30 秒，应用可能启动较慢或内存紧张，请重试。');
+          showFail('等待唤醒超过 30 秒，应用可能启动较慢或宿主机内存紧张，请重试。');
           return;
         }
-        setTimeout(poll, 380);
+        setTimeout(poll, 360);
       })
       .catch(function(){
         if(performance.now() - started > 30000){
@@ -701,7 +554,7 @@ export function renderWakeLoadingPage({ appName, slug, targetUrl, version }) {
         setTimeout(poll, 700);
       });
   }
-  setTimeout(poll, 260);
+  setTimeout(poll, 240);
 })();
 </script>
 </body>
