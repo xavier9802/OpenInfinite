@@ -1,0 +1,378 @@
+/* ==========================================================================
+ * CCVV / OpenInfinite Authentication Split Layout
+ * Strictly scoped under `.oi-auth` so Admin Console & Portal styles stay isolated.
+ * ========================================================================== */
+
+.oi-auth,
+.oi-auth *,
+.oi-auth *::before,
+.oi-auth *::after {
+  box-sizing: border-box;
+}
+
+.oi-auth {
+  --oi-auth-ink: #141414;
+  --oi-auth-paper: #ffffff;
+  --oi-auth-surface: #f7f7f5;
+  --oi-auth-muted: #6b6b66;
+  --oi-auth-line: #e2e2dd;
+  --oi-auth-blue: #2458d3;
+  --oi-auth-wx: #07c160;
+  --oi-auth-err: #b91c1c;
+
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 46% 54%;
+  background: var(--oi-auth-paper);
+  color: var(--oi-auth-ink);
+  font-family: Inter, 'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.oi-auth-aside {
+  position: relative;
+  background: var(--oi-auth-ink);
+  color: #ffffff;
+  padding: 44px 52px 40px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+}
+
+.oi-auth-aside::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.03) 0%, transparent 45%, rgba(36, 88, 211, 0.05) 100%);
+  pointer-events: none;
+}
+
+.oi-auth-watermark {
+  position: absolute;
+  right: -76px;
+  top: 43%;
+  transform: translateY(-50%);
+  width: 610px;
+  height: auto;
+  pointer-events: none;
+}
+
+.oi-auth-aside-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+}
+
+.oi-auth-brand-white {
+  display: inline-flex;
+  align-items: center;
+  gap: 13px;
+  text-decoration: none;
+  color: #ffffff;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.oi-auth-brand-white-sep {
+  width: 1px;
+  height: 19px;
+  background: rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+}
+
+.oi-auth-aside-bottom {
+  position: relative;
+  z-index: 2;
+  margin-top: auto;
+}
+
+.oi-auth-accent-bar {
+  width: 28px;
+  height: 3px;
+  background: var(--oi-auth-blue);
+  margin-bottom: 24px;
+}
+
+.oi-auth-aside-title {
+  margin: 0 0 18px;
+  font-size: clamp(38px, 3.8vw, 54px);
+  font-weight: 700;
+  line-height: 1.16;
+  letter-spacing: -0.04em;
+  color: #ffffff;
+}
+
+.oi-auth-aside-desc {
+  margin: 0 0 40px;
+  max-width: 380px;
+  font-size: 15px;
+  line-height: 1.75;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.oi-auth-pillars {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  padding-top: 24px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.72);
+  letter-spacing: 0.02em;
+}
+
+.oi-auth-pillars span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.oi-auth-pillars i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.36);
+}
+
+.oi-auth-main {
+  background: var(--oi-auth-paper);
+  padding: 36px 52px 40px;
+  display: flex;
+  flex-direction: column;
+}
+
+.oi-auth-main-top {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 24px;
+  min-height: 28px;
+}
+
+.oi-auth-mobile-brand {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--oi-auth-ink);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  margin-right: auto;
+}
+
+.oi-auth-brand-dark-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--oi-auth-line);
+  flex-shrink: 0;
+}
+
+.oi-auth-top-link {
+  font-size: 13.5px;
+  color: var(--oi-auth-muted);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.oi-auth-top-link:hover {
+  color: var(--oi-auth-ink);
+}
+
+.oi-auth-main-center {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 32px 0;
+}
+
+.oi-auth-panel {
+  width: min(380px, 100%);
+}
+
+.oi-auth-panel h1 {
+  margin: 0 0 8px;
+  font-size: 28px;
+  font-weight: 720;
+  letter-spacing: -0.035em;
+  color: var(--oi-auth-ink);
+}
+
+.oi-auth-sub {
+  margin: 0 0 32px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--oi-auth-muted);
+}
+
+.oi-auth-err {
+  padding: 12px 14px;
+  margin-bottom: 22px;
+  border: 1px solid #eccaca;
+  background: #fdf7f7;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--oi-auth-err);
+}
+
+.oi-auth-notice {
+  padding: 12px 14px;
+  margin-bottom: 22px;
+  border: 1px solid #cde5d8;
+  background: #f4faf6;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #176b43;
+}
+
+.oi-auth-field {
+  display: block;
+  margin: 0 0 18px;
+}
+
+.oi-auth-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--oi-auth-ink);
+  margin-bottom: 8px;
+}
+
+.oi-auth .oi-auth-input {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  margin: 0;
+  font: 14.5px/1 Inter, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  color: var(--oi-auth-ink);
+  background: var(--oi-auth-surface);
+  border: 1px solid #e9e9e5;
+  border-radius: 6px;
+  outline: none;
+  box-shadow: none;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.oi-auth .oi-auth-input:hover {
+  border-color: #d6d6d0;
+}
+
+.oi-auth .oi-auth-input:focus {
+  background: var(--oi-auth-paper);
+  border-color: var(--oi-auth-ink);
+  box-shadow: 0 0 0 1px var(--oi-auth-ink);
+}
+
+.oi-auth .oi-auth-input::placeholder {
+  color: #9c9c96;
+}
+
+.oi-auth .oi-auth-btn-primary {
+  width: 100%;
+  height: 46px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border: 1px solid var(--oi-auth-ink);
+  border-radius: 6px;
+  background: var(--oi-auth-ink);
+  color: #ffffff;
+  font: 600 14px/1 Inter, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.oi-auth .oi-auth-btn-primary:hover:not(:disabled) {
+  background: #2c2c2c;
+}
+
+.oi-auth .oi-auth-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.oi-auth .oi-auth-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.oi-auth .oi-auth-btn-secondary {
+  width: 100%;
+  height: 46px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border: 1px solid var(--oi-auth-line);
+  border-radius: 6px;
+  background: var(--oi-auth-paper);
+  color: var(--oi-auth-ink);
+  font: 600 14px/1 Inter, 'Noto Sans CJK SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.oi-auth .oi-auth-btn-secondary:hover {
+  border-color: var(--oi-auth-ink);
+  background: var(--oi-auth-surface);
+}
+
+.oi-auth-account-card {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 15px;
+  margin-bottom: 18px;
+  border: 1px solid var(--oi-auth-line);
+  border-radius: 6px;
+  background: var(--oi-auth-surface);
+}
+
+.oi-auth-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--oi-auth-ink);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.oi-auth-account-card strong {
+  display: block;
+  font-size: 14.5px;
+  color: var(--oi-auth-ink);
+}
+
+.oi-auth-account-card span {
+  display: block;
+  font-size: 12.5px;
+  color: var(--oi-auth-muted);
+  margin-top: 2px;
+}
+
+@media (max-width: 960px) {
+  .oi-auth {
+    grid-template-columns: 1fr;
+  }
+  .oi-auth-aside {
+    display: none;
+  }
+  .oi-auth-main {
+    padding: 24px 22px 36px;
+  }
+  .oi-auth-mobile-brand {
+    display: inline-flex;
+  }
+}

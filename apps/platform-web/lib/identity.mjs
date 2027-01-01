@@ -1,6 +1,7 @@
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {actor,bootstrap,login,signSession,parseSession,fail} from './catalog.mjs';
 import {wechatPublicView,saveWechatConfig,resolveWechatChannel} from './wechat-auth.mjs';
+import {renderAuthShell} from './auth-page.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const random=()=>randomBytes(32).toString('base64url');
 const opaqueRE=/^[A-Za-z0-9_-]{43}$/;
@@ -78,29 +79,59 @@ function wantsJsonResponse(req, pathname) {
   );
 }
 
-function loginPage(returnTo, message = '', wechatChannel = null) {
+function resolveTargetAppName(s, returnTo) {
+  if (!s || !Array.isArray(s.apps) || typeof returnTo !== 'string') return '';
+  let pathname = returnTo;
+  try {
+    pathname = new URL(returnTo, 'http://localhost').pathname;
+  } catch {}
+  const matched = s.apps.find((a) => {
+    const bp = a.managed?.basePath ?? a.route?.basePath;
+    return !a.archived && bp && (pathname === bp || pathname.startsWith(bp + '/'));
+  });
+  return matched?.name || '';
+}
+
+function loginPage(returnTo, message = '', wechatChannel = null, targetAppName = '') {
   const safeTarget = safeAppReturnTo(returnTo);
   const wxHref = wechatChannel
     ? '/api/identity/wechat/start?' + new URLSearchParams({ channel: wechatChannel, returnTo: safeTarget }).toString()
     : '';
-  const wxBtn = wxHref
-    ? '<a class="wx" href="' + safe(wxHref) + '">' + (wechatChannel === 'mp' ? '微信一键登录' : '微信扫码登录') + '</a>'
+  const wxBlock = wxHref
+    ? '<div class="oi-or">或</div><a class="oi-btn-wx" href="' +
+      safe(wxHref) +
+      '"><i class="oi-wx-dot" aria-hidden="true"></i><span>' +
+      (wechatChannel === 'mp' ? '微信一键登录' : '微信扫码登录') +
+      '</span></a>'
     : '';
+  const showTarget = Boolean(targetAppName) || (safeTarget !== '/' && safeTarget !== '/applications');
+  const bodyHtml =
+    '<form method="post">' +
+    '<input type="hidden" name="returnTo" value="' +
+    safe(safeTarget) +
+    '">' +
+    '<label class="oi-field"><span class="oi-label">账号</span><input class="oi-input" name="name" placeholder="请输入账号" autocomplete="username" required maxlength="60"></label>' +
+    '<label class="oi-field"><span class="oi-label">密码</span><input class="oi-input" type="password" name="password" placeholder="请输入密码" autocomplete="current-password" required maxlength="128"></label>' +
+    '<button class="oi-btn-primary" type="submit">登录</button>' +
+    '</form>' +
+    wxBlock;
   return new Response(
-    '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>OpenInfinite 平台登录</title><style>body{font:16px system-ui;background:#f4f7fb;color:#15243a;margin:0;display:grid;min-height:100vh;place-items:center}main{background:white;padding:32px;border:1px solid #dee7f2;border-radius:16px;width:min(400px,84vw)}input:not([type=hidden]),button,a.wx{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:8px;border:1px solid #ccd7e8;display:block;text-align:center;text-decoration:none}button{background:#0860e6;color:white;border:0;cursor:pointer;font-weight:600}a.wx{background:#07c160;color:white;border:0;font-weight:600}small{overflow-wrap:anywhere;color:#52647e}.err{color:#b91c1c;font-size:14px}</style><main><small>CCVV / OPENINFINITE IDENTITY</small><h1>平台统一登录</h1><p>登录后将返回：<code>' +
-      safe(safeTarget) +
-      '</code></p>' +
-      (message ? '<p class="err">' + safe(message) + '</p>' : '') +
-      wxBtn +
-      '<form method="post"><input type="hidden" name="returnTo" value="' +
-      safe(safeTarget) +
-      '"><label>平台账号<input name="name" autocomplete="username" required maxlength="60"></label><label>密码<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label><button>账号密码登录</button></form><small><a href="/">返回首页</a></small></main></html>',
+    renderAuthShell({
+      title: '登录 · OpenInfinite',
+      heading: showTarget ? '登录以继续访问' : '登录 OpenInfinite',
+      subtitle: showTarget ? '登录完成后将自动返回应用' : '使用你的平台账号继续',
+      targetLabel: '即将进入',
+      targetValue: showTarget ? targetAppName || safeTarget : '',
+      message,
+      bodyHtml,
+    }),
     {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
-        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        'Content-Security-Policy':
+          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
         'X-Frame-Options': 'DENY',
         'X-Content-Type-Options': 'nosniff',
       },
@@ -135,11 +166,26 @@ function view(s, env) {
 }
 function authInput(input){if(!uuid.test(input.clientId)||!opaque.test(input.state)||!opaque.test(input.challenge)||typeof input.redirectUri!=='string'||input.redirectUri.length>512)fail('IDENTITY_AUTH_REQUEST');return {clientId:input.clientId,state:input.state,challenge:input.challenge,redirectUri:input.redirectUri}}
 function authorizeClient(s,d,p,env){const c=active(s,d,p.clientId,env);if(c.callback!==p.redirectUri)fail('IDENTITY_REDIRECT_MISMATCH');return c}
-function page(p,c,u,message='',wechatChannel=null){
+function page(p,c,u,message='',wechatChannel=null,appName=''){
  const hidden=Object.entries(p).map(([k,v])=>'<input type="hidden" name="'+safe(k)+'" value="'+safe(v)+'">').join('');
  const wxHref=wechatChannel?'/api/identity/wechat/start?'+new URLSearchParams({channel:wechatChannel,returnTo:location(p)}).toString():'';
- const wxBtn=wxHref&&!u?'<a class="wx" href="'+safe(wxHref)+'">'+(wechatChannel==='mp'?'微信一键登录':'微信扫码登录')+'</a>':'';
- return new Response('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>OpenInfinite 应用登录</title><style>body{font:16px system-ui;background:#f4f7fb;color:#15243a;margin:0;display:grid;min-height:100vh;place-items:center}main{background:white;padding:32px;border:1px solid #dee7f2;border-radius:20px;width:min(400px,80vw)}input:not([type=hidden]),button,a.wx{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:8px;border:1px solid #ccd7e8;display:block;text-align:center;text-decoration:none}button{background:#2563eb;color:white;border:0;cursor:pointer}a.wx{background:#07c160;color:white;border:0;font-weight:600}small{overflow-wrap:anywhere;color:#52647e}</style><main><small>CCVV / OPENINFINITE IDENTITY</small><h1>应用统一登录</h1><p>应用：'+safe(c.appId)+'</p><small>返回地址：'+safe(c.callback)+'</small><p>'+safe(message)+'</p>'+(u?'<form method="post">'+hidden+'<input type="hidden" name="action" value="approve"><button>使用'+safe(u.name)+'账号继续</button></form>':wxBtn+'<form method="post">'+hidden+'<input type="hidden" name="action" value="login"><label>平台账号<input name="name" autocomplete="username" required maxlength="60"></label><label>密码<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label><button>账号密码登录</button></form>')+'<small>应用只获取已授权的身份与应用角色，不获取平台密码。</small></main></html>',{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "+new URL(c.callback).origin+"; frame-ancestors 'none'; base-uri 'none'",'X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff'}});
+ const wxBlock=wxHref&&!u?'<div class="oi-or">或</div><a class="oi-btn-wx" href="'+safe(wxHref)+'"><i class="oi-wx-dot" aria-hidden="true"></i><span>'+(wechatChannel==='mp'?'微信一键登录':'微信扫码登录')+'</span></a>':'';
+ const initialChar=u?[...(u.name||'用')][0]?.toUpperCase()||'用':'';
+ const bodyHtml=u
+  ?'<div class="oi-account"><div class="oi-avatar">'+safe(initialChar)+'</div><div><strong>'+safe(u.name)+'</strong><span>已登录当前平台</span></div></div><form method="post">'+hidden+'<input type="hidden" name="action" value="approve"><button class="oi-btn-primary" type="submit">使用 '+safe(u.name)+' 账号继续</button></form>'
+  :'<form method="post">'+hidden+'<input type="hidden" name="action" value="login"><label class="oi-field"><span class="oi-label">账号</span><input class="oi-input" name="name" placeholder="请输入账号" autocomplete="username" required maxlength="60"></label><label class="oi-field"><span class="oi-label">密码</span><input class="oi-input" type="password" name="password" placeholder="请输入密码" autocomplete="current-password" required maxlength="128"></label><button class="oi-btn-primary" type="submit">登录</button></form>'+wxBlock;
+ return new Response(
+  renderAuthShell({
+   title:'应用统一登录 · OpenInfinite',
+   heading:u?'确认登录应用':'应用统一登录',
+   subtitle:u?'仅同步基础身份，不共享平台密码':'登录完成后将自动返回应用',
+   targetLabel:'即将进入',
+   targetValue:appName||c.appId,
+   message,
+   bodyHtml,
+  }),
+  {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "+new URL(c.callback).origin+"; frame-ancestors 'none'; base-uri 'none'",'X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff'}}
+ );
 }
 function location(p){return '/api/identity/authorize?'+new URLSearchParams(p)}
 function authenticate(s,d,p,env){if(!uuid.test(p.clientId)||!opaque.test(p.clientSecret))fail('IDENTITY_CLIENT_AUTH',401);const c=active(s,d,p.clientId,env);if(!equal(hash(p.clientSecret),c.secretHash))fail('IDENTITY_CLIENT_AUTH',401);return c}
@@ -230,7 +276,7 @@ export async function identityHandler(req,store,op,env=process.env){
     const s=await store.read();
     const u=actor(s,session(req),env);
     if(u)return new Response(null,{status:303,headers:{Location:returnTo,'Cache-Control':'no-store'}});
-    return loginPage(returnTo,'',resolveWechatChannel(s,req));
+    return loginPage(returnTo,'',resolveWechatChannel(s,req),resolveTargetAppName(s,returnTo));
    }
    if(req.method!=='POST')fail('METHOD',405);
    checkOrigin(req,env);
@@ -239,12 +285,12 @@ export async function identityHandler(req,store,op,env=process.env){
    const u=await store.transact(s=>({value:login(s,raw,env)}));
    if(!u){
     const s=await store.read();
-    return new Response(await loginPage(returnTo,'账号或密码错误，或登录尝试过于频繁。',resolveWechatChannel(s,req)).text(),{status:401,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff'}});
+    return new Response(await loginPage(returnTo,'账号或密码错误，或登录尝试过于频繁。',resolveWechatChannel(s,req),resolveTargetAppName(s,returnTo)).text(),{status:401,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','X-Content-Type-Options':'nosniff'}});
    }
    return new Response(null,{status:303,headers:{Location:returnTo,'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Set-Cookie':'np_session='+signSession(u,env.NP_SESSION_SECRET)+'; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800'+(env.NODE_ENV==='production'?'; Secure':'')}});
   }
   if(op==='authorize'){
-   if(req.method==='GET'){const q=new URL(req.url).searchParams;if(new Set(q.keys()).size!==[...q.keys()].length)fail('IDENTITY_DUPLICATE_FIELD');const p=authInput(Object.fromEntries(q)),s=await store.read(),c=authorizeClient(s,s.identity??{clients:[]},p,env);return page(p,c,actor(s,session(req),env),'',resolveWechatChannel(s,req))}
+   if(req.method==='GET'){const q=new URL(req.url).searchParams;if(new Set(q.keys()).size!==[...q.keys()].length)fail('IDENTITY_DUPLICATE_FIELD');const p=authInput(Object.fromEntries(q)),s=await store.read(),c=authorizeClient(s,s.identity??{clients:[]},p,env);const appObj=s.apps.find(x=>x.id===c.appId);return page(p,c,actor(s,session(req),env),'',resolveWechatChannel(s,req),appObj?.name||'')}
    if(req.method!=='POST')fail('METHOD',405);checkOrigin(req,env);const raw=await body(req,true),p=authInput(raw);
    if(raw.action==='login'){const u=await store.transact(s=>{authorizeClient(s,s.identity??{clients:[]},p,env);return {value:login(s,raw,env)}});if(!u)fail('LOGIN_FAILED_OR_RATE_LIMITED',401);return new Response(null,{status:303,headers:{Location:location(p),'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Set-Cookie':'np_session='+signSession(u,env.NP_SESSION_SECRET)+'; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800'+(env.NODE_ENV==='production'?'; Secure':'')}})}
    if(raw.action!=='approve')fail('IDENTITY_ACTION_INVALID');
