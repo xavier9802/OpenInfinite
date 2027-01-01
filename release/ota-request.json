@@ -1,9 +1,9 @@
 {
-  "version": "1.2.5",
+  "version": "1.2.6",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "OpenInfinite V1.2.5：全面重构休眠应用按需唤醒界面为 CCVV 瑞士印刷美学（方案 B）——原版 CCVV 四段几何折带描边填充动画、精密毫米游标卡尺进度轨、暖灰纸面与 1px 细线工程排版，与 OpenInfinite 官网品牌视觉完全统一。",
+  "notes": "OpenInfinite V1.2.6：全面重构登录界面为 CCVV 哑光墨黑×纯白画册分栏美学——统一升级 `/admin` 控制台登录页、`/api/identity/login` 平台统一登录页与 `/api/identity/authorize` 应用统一授权页，融入原版 CCVV 几何折带出血水印、纯净中文排版与克制微信登录样式。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

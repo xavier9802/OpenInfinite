@@ -8,6 +8,7 @@ import InstallerPanel, { type ConsoleApp, type ConsoleManifest } from './install
 import McpPanel from './mcp-panel';
 import UpdatePanel from './update-panel';
 import ReleaseCenterPanel from './release-center-panel';
+import AuthSplitLayout from '../components/openinfinite/AuthSplitLayout';
 import { readUpdateResponse } from '../lib/update-response.mjs';
 import { adminEntry } from '../../../packages/contracts/routing.mjs';
 import { PLATFORM_VERSION } from '../../../packages/contracts/version.mjs';
@@ -481,86 +482,88 @@ export default function Console({
   const login = (
     <form
       method="post"
-      className="login panel"
       onSubmit={(e) => {
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         void run('login', { name: f.get('name'), password: f.get('password') });
       }}
     >
-      <a className="login-brand" href="/" aria-label="OpenInfinite 首页">
-        <img src="/mark.svg" width="58" height="44" alt="" />
-        <span className="brand-wordmark">
-          Open<b>Infinite</b>
-        </span>
-      </a>
-      <h1>登录管理控制台</h1>
-      <p>进入应用管理工作台</p>
-      <label>
-        账号
-        <input name="name" required autoComplete="username" disabled={!hydrated} />
+      <h1>登录 OpenInfinite</h1>
+      <p className="oi-auth-sub">进入平台管理控制台</p>
+      {error && (
+        <div className="oi-auth-err" role="alert">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="oi-auth-notice" role="status">
+          {notice}
+        </div>
+      )}
+      <label className="oi-auth-field">
+        <span className="oi-auth-label">账号</span>
+        <input
+          className="oi-auth-input"
+          name="name"
+          placeholder="请输入账号"
+          required
+          autoComplete="username"
+          disabled={!hydrated}
+        />
       </label>
-      <label>
-        密码
-        <input name="password" type="password" required autoComplete="current-password" disabled={!hydrated} />
+      <label className="oi-auth-field">
+        <span className="oi-auth-label">密码</span>
+        <input
+          className="oi-auth-input"
+          name="password"
+          type="password"
+          placeholder="请输入密码"
+          required
+          autoComplete="current-password"
+          disabled={!hydrated}
+        />
       </label>
-      <button type="submit" disabled={!hydrated || busy} className="primary">
-        登录
+      <button type="submit" disabled={!hydrated || busy} className="oi-auth-btn-primary">
+        {busy ? '登录中…' : '登录'}
       </button>
-      <a href="/">返回应用门户</a>
     </form>
   );
 
   if (authLoading && !data) {
     return (
-      <div className="loginwrap" aria-busy="true" aria-live="polite">
-        <div className="panel login" style={{ alignItems: 'center', textAlign: 'center', gap: 12 }}>
-          <img src="/mark.svg" width="58" height="44" alt="" />
-          <p style={{ margin: 0 }}>正在加载管理控制台…</p>
+      <AuthSplitLayout>
+        <div aria-busy="true" aria-live="polite">
+          <h1>登录 OpenInfinite</h1>
+          <p className="oi-auth-sub">正在加载管理控制台…</p>
         </div>
-      </div>
+      </AuthSplitLayout>
     );
   }
 
   if (!data?.user) {
-    return (
-      <div className="loginwrap">
-        <div className="login-intro">
-          <img src="/mark.svg" alt="" width="90" height="68" />
-          <span>CCVV / OPENINFINITE</span>
-          <h2>
-            让每一个想法，
-            <br />
-            成为独立应用。
-          </h2>
-          <p>
-            统一开发、安装与管理应用。
-            <br />
-            自托管，独立运行，按需扩展。
-          </p>
-        </div>
-        <div className="login-body">
-          {message}
-          {login}
-        </div>
-      </div>
-    );
+    return <AuthSplitLayout>{login}</AuthSplitLayout>;
   }
 
   if (data.user.role !== 'admin') {
+    const initialChar = [...(data.user.name || '用')][0]?.toUpperCase() || '用';
     return (
-      <div className="loginwrap">
-        <div className="panel login">
-          <h2>当前为普通用户</h2>
-          <p>你可以访问已发布的应用目录。</p>
-          <a href="/applications" className="button primary">
-            进入应用中心
-          </a>
-          <button className="secondary" onClick={() => void run('logout')}>
-            退出登录
-          </button>
+      <AuthSplitLayout>
+        <h1>已登录 OpenInfinite</h1>
+        <p className="oi-auth-sub">当前账号为普通成员，可前往应用中心使用已授权应用。</p>
+        <div className="oi-auth-account-card">
+          <div className="oi-auth-avatar">{initialChar}</div>
+          <div>
+            <strong>{data.user.name}</strong>
+            <span>普通成员</span>
+          </div>
         </div>
-      </div>
+        <a href="/applications" className="oi-auth-btn-primary">
+          进入应用中心
+        </a>
+        <button type="button" className="oi-auth-btn-secondary" onClick={() => void run('logout')}>
+          退出登录
+        </button>
+      </AuthSplitLayout>
     );
   }
 
