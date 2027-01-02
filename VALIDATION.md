@@ -1,20 +1,47 @@
-# CCVV AILAB 0.4.0-alpha — Unified Runtime & Application Installer
+# OpenInfinite Verification & CI Matrix (V1.3.0)
 
-Actual authoring-environment validation (Node 22.16.0):
+Every Pull Request targeting `main` and every tagged release (`v*`) is gated by automated Linux CI workflows under `.github/workflows/`.
 
-- New installer tests: 18/18 PASS. Actual file streaming pack/sign/verify/extract, upload API with test store, static lifecycle with real temporary files and simulated gateway/health, native lifecycle with simulated Docker adapter. No real Docker/Traefik/PG exercised.
-- Legacy unit suite 121/122: one known BLOCKED test importing absent `tencentcloud-sdk-nodejs-tcbr` dependency. No skips or assertion weakening; version assertion updated to 0.4.0-alpha.
-- Self-host 14/14; license tools 8/8; Manifest V1 schema 16/16.
-- Starter inherited tests 5/5; Builder inherited tests 13/13. New NPKG2 code byte-identical across Core, DevKit, Starter, embedded Starter.
-- TS/TSX syntax transpilation PASS (4 modified files); not full TypeScript typecheck. Compose YAML parsed; not Docker Compose runtime validation.
-- Real static character counter .npkg generated and signed with ephemeral demo key, index and all 3 file digests verified by extraction; exact-app public trust policy supplied, no private key distributed. No installation on actual server or full browser QA. SBOM describes sample with no external dependencies; rights still reserved, no public license grant.
-- Docker base runtime build, OCI SBOM, actual npm transitive license scan, pnpm frozen install, full Next build, true PostgreSQL locking, actual upload via reverse proxy, native Next standalone build/mount, memory/CPU, disk and network metrics: NOT_RUN. Production installer defaults disabled. No claims of production readiness.
+---
 
-Read `docs/INSTALLER-RUNBOOK.md` and `docs/NPKG2.md`. Known limitations: trusted first-party packages only; no DB provisioning/config/data volumes/updates/rollback; one active job; latest job + audit only; ambiguous interrupted job needs manual reconciliation, no auto recovery UI. Fixed path, ASCII filenames, single-root standalone. No public distribution before license clearance.
+## 1. Automated GitHub Actions Gates (`Protect main`)
 
-## V5 target integration supplement (not full V5.0)
-See docs/V5-INTEGRATION.md. Fresh test logs: docs/validation-v5-target/. Installer 27/27, Selfhost 14/14, Schema 16/16, Compliance 8/8, Unit 121/122 (historic tcbr SDK missing). Full dependency install, typecheck/build, browser, Docker, PostgreSQL and real server not run. New DB profile is disabled by default and requires separate operator approval and actual security/functional tests.
+| Check | Workflow | What It Verifies |
+| --- | --- | --- |
+| `checks` | `.github/workflows/app-management-checks.yml` | Frozen dependency install, TypeScript `typecheck`, `next build`, unit tests (`test:local`), installer/memory-governance/MCP/Plugin ZIP 2.0 tests (`test:installer`), selfhost script tests (`test:selfhost`), updater tests (`test:updater`), and release-system tests |
+| `verify` / `bundle` | `.github/workflows/fleet-foundation.yml` | Fleet agent, contract schemas, and packaging verification |
+| `licenses` | `.github/workflows/license-check.yml` | `pnpm test:license` and strict `pnpm license:check` SPDX 2.3 dependency allowlist & license-text gate |
+| `test` (path-scoped) | `.github/workflows/deployment-center.yml` | Go unit/race/vet checks, static binary build, and disposable-runner systemd/Traefik upgrade fixture when `infra/deployment-center/**` or `infra/updater/agent.py` changes |
+| `verify-and-publish` (tags `v*`) | `.github/workflows/release-images.yml` | Re-runs full quality & license gates, builds multi-stage `linux/amd64` GHCR images (`core`, `worker`, stable `ailab-node22-v1`), generates `ailab-release.json`, signs SLSA Build Provenance, and publishes GitHub Release |
 
-## Update Engine overlay
+---
 
-22/22 Python and 14/14 Node updater tests PASS; existing unit 121/122 (historical cloud SDK missing), installer 27/27, Selfhost 14/14, schema 16/16, license tooling 8/8. Syntax/YAML checks only. Real Next.js build, Docker, systemd, OCI registry, PostgreSQL and server acceptance NOT_RUN. See ecosystem-level `UPDATE-ENGINE-VALIDATION.md`.
+## 2. Local Verification Commands
+
+Run from the repository root with Node.js 22 (`>=22.16.0 <23`), pnpm `10.11.0`, and Python 3:
+
+```bash
+pnpm typecheck
+pnpm test:local
+pnpm test:installer
+pnpm test:selfhost
+pnpm test:updater
+pnpm test:release-system
+pnpm test:license
+pnpm license:check
+pnpm build
+```
+
+> Note on Windows hosts: a small number of POSIX permission tests (`chmod 0600`, directory `fsync`, symlink fixtures, and `openssl` CLI tests) require Linux/macOS and are always verified authoritatively on Linux GitHub Actions runners before merge.
+
+---
+
+## 3. Live Self-Hosted Host Diagnostics
+
+On any deployed Linux server, run the built-in host diagnostic command:
+
+```bash
+sudo bash /opt/next-platform/infra/selfhost/scripts/ailab-host.sh doctor
+```
+
+This checks OS/arch, Docker/Compose, `.env` permissions, `NP_HOST_PROFILE`, pinned Runtime digest, running containers, `ailab-updater.service`, HTTPS `/api/ready`, and disk usage.

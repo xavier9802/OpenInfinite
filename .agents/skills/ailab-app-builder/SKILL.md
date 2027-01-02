@@ -1,9 +1,9 @@
 ---
 name: ailab-app-builder
-description: Build, modify, test, verify, deploy, and package zero-memory static AI plugins or Next.js standalone full-stack plugin applications for OpenInfinite V1.2.1 (Plugin ZIP 2.0) using built-in Remote MCP (/api/mcp), ailab.json, and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new OpenInfinite app/plugin, or wants to update, debug, or package an existing app on macOS, Windows, or Linux.
+description: Build, modify, test, verify, deploy, and package zero-memory static AI plugins or Next.js standalone full-stack plugin applications for OpenInfinite V1.3.0 (Plugin ZIP 2.0) using built-in Remote MCP (/api/mcp), ailab.json, and scripts/ailab.mjs. Use whenever the user describes an app idea, asks to create a new OpenInfinite app/plugin, or wants to update, debug, or package an existing app on macOS, Windows, or Linux.
 ---
 
-# OpenInfinite App Builder Skill — V1.2.1 (Dual-Engine Static AI + Next.js + Remote MCP)
+# OpenInfinite App Builder Skill — V1.3.0 (Dual-Engine Static AI + Next.js + Remote MCP)
 
 ## Goal
 

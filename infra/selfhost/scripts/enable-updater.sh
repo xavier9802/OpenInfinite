@@ -28,7 +28,7 @@ fi
 
 if [[ "$APPROVE" != "true" ]]; then
   cat >&2 <<'USAGE'
-此脚本将为当前 CCVV AILAB 宿主机一键安装/切换「GitHub Release + GHCR 不可变镜像 + SLSA 来源证明验签」更新代理：
+此脚本将为当前 OpenInfinite 宿主机一键安装/切换「GitHub Release + GHCR 不可变镜像 + SLSA 来源证明验签」更新代理：
   1. 校验 root 拥有的 /usr/bin/gh 及 attestation verify 能力，并初始化/保留 /var/lib/ailab-updater/direct-trusted-root.jsonl
   2. 部署最新 infra/updater/agent.py 至 /usr/local/lib/ailab-updater/
   3. 生成或平滑迁移 /var/lib/ailab-updater/config.json 为 github-release 模式（绑定固定仓库 ID 与工作流验签）
@@ -181,7 +181,7 @@ dump(home / 'config.json', cfg)
 dump(state_path, state)
 atomic(code / 'agent.py', (root / 'infra/updater/agent.py').read_bytes(), 0o644)
 atomic(unit, ('''[Unit]
-Description=CCVV AILAB privileged update agent
+Description=OpenInfinite privileged update agent
 After=docker.service network-online.target
 Requires=docker.service
 [Service]

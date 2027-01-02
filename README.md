@@ -1,5 +1,9 @@
 <div align="center">
 
+<img src="docs/assets/openinfinite-banner.png" alt="OpenInfinite — 个人与团队 AI 应用的自托管超级容器" width="100%" />
+
+<br /><br />
+
 # OpenInfinite
 
 **AI Native 时代，个人与团队自研 AI 应用的超级自托管容器**

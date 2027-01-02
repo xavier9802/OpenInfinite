@@ -1,5 +1,9 @@
 <div align="center">
 
+<img src="docs/assets/openinfinite-banner.png" alt="OpenInfinite — The Self-Hosted Super-Container for AI-Native Applications" width="100%" />
+
+<br /><br />
+
 # OpenInfinite
 
 **The Self-Hosted Super-Container for Personal & Team AI-Native Applications**

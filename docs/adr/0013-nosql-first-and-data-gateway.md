@@ -20,13 +20,9 @@ DEV-000.1 已确认早期可用的 CloudBase 测试环境为遗留 NoSQL 后端�
 5. Manifest 增加 `database` 声明：`provider=cloudbase-nosql`、`schemaVersion`、集合与索引列表；平台保留集合不可由应用声明。
 6. 所有能力以真实云端测试为验收依据；Mock 与官方文档说明只能辅助设计，不能作为通过证据。
 
-## 真实证据
+## 真实证据（早期 PoC，已随正式开源归档）
 
-- 集合、唯一索引与权限创建/复核：`docs/spikes/nosql-capability-report.md`
-- 跨集合事务提交与回滚、并发幂等、租约锁、异常恢复：同上
-- 匿名直连读写被 401 阻断：`docs/spikes/nosql-access-boundary-report.md`
-- 环境后端与现有集合快照：`docs/spikes/nosql-environment-snapshot.md`
-- PG 可行性与成本背景：`docs/spikes/pg-environment-feasibility.md`
+- 早期 CloudBase NoSQL 集合、唯一索引、事务提交与回滚、并发幂等、租约锁、匿名 401 阻断及 PG 可行性研究均已于 V0.0.3-alpha 阶段完成实测验证；相应临时 PoC 过程稿已在正式开源（V1.3.0）时清理归档。
 
 ## 后果
 
