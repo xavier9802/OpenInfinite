@@ -132,7 +132,7 @@ networks:
         run(*compose,'down','--remove-orphans',check=False,timeout=120)
         hosts.write_bytes(original_hosts);trust.unlink(missing_ok=True);run('update-ca-certificates','--fresh',check=False)
 def main():
-    need(os.geteuid()==0 and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted' and os.environ.get('GITHUB_REPOSITORY')=='xavier9802/ccvv-ailab','DISPOSABLE_RUNNER_ONLY')
+    need(os.geteuid()==0 and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted' and os.environ.get('GITHUB_REPOSITORY') in ('xavier9802/ccvv-ailab','xavier9802/OpenInfinite'),'DISPOSABLE_RUNNER_ONLY')
     up=Path('/var/lib/ailab-updater');code=Path('/usr/local/lib/ailab-updater');unit=Path('/etc/systemd/system/ailab-updater.service')
     deploy=Path('/etc/systemd/system/ailab-deployment-center.service');binary=Path('/usr/local/bin/ailab-deployment-center');conf=Path('/etc/ailab-deployment-center')
     need(not any(p.exists() or p.is_symlink() for p in (up,code,unit,deploy,binary,conf)),'EXISTING_HOST_STATE')

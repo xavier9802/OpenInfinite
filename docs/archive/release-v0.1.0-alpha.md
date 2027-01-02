@@ -33,7 +33,7 @@
 上述"测试边界"为上传包原始状态。本轮已在 WorkBuddy 已接入的 CloudBase 环境完成完整构建与云端验收，详见 `docs/spikes/v010-cloudbase-acceptance.md`：
 
 - 本地 112/112 测试、16/16 Schema、12/12 产品测试、完整 typecheck、Next.js 生产构建全部 PASS。
-- `next-platform-core` 测试服务部署至版本 006，地址 `https://next-platform-core-346288-13-1342185344.sh.run.tcloudbase.com/`，FlowRatio=100。
+- `next-platform-core` 测试服务部署至版本 006（已归档临时 PoC 实例），FlowRatio=100。
 - 修复两项实际缺陷：容器运行时凭证缺失（专用服务端 API Key 经 `CLOUDBASE_APIKEY` 注入）；事务内 `set` 携带 `_id` 触发 `INVALID_PARAM`（`store.mjs` 去掉 `_id`）。移除临时诊断路由。
 - 全部产品功能（登录、接入、Manifest 导入、发行、配置、发布隐藏）、越权阻断（匿名/普通用户/跨域）、重启持久化、核心集合 ADMINONLY + 匿名 401 均 PASS。
 - 全程 `managedEnabled=false`，自主部署引擎仍禁用；未触碰生产服务与集合，未购买收费资源。

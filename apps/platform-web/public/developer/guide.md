@@ -14,10 +14,10 @@ OpenInfinite V1.2.1 默认采用 **Plugin ZIP 2.0（`ailab.json` / ABI `1.2.x` &
 
 - [Plugin ZIP 2.0 快速指南（推荐）](./app-zip-guide.md)
 - [极简 `ailab.json` 示例](./ailab.example.json)
-- [V1.2.1 权威开发规范](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md)
-- [Plugin ZIP 2.0 包契约](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/PLUGIN-ZIP-2.0.md)
-- [AI Agent Skill（ailab-app-builder）](https://github.com/xavier9802/ccvv-ailab/blob/main/.agents/skills/ailab-app-builder/SKILL.md)
-- [新服务器一键部署手册](https://github.com/xavier9802/ccvv-ailab/blob/main/infra/selfhost/README.md)
+- [V1.2.1 权威开发规范](https://github.com/xavier9802/OpenInfinite/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md)
+- [Plugin ZIP 2.0 包契约](https://github.com/xavier9802/OpenInfinite/blob/main/docs/PLUGIN-ZIP-2.0.md)
+- [AI Agent Skill（ailab-app-builder）](https://github.com/xavier9802/OpenInfinite/blob/main/.agents/skills/ailab-app-builder/SKILL.md)
+- [新服务器一键部署手册](https://github.com/xavier9802/OpenInfinite/blob/main/infra/selfhost/README.md)
 - [Native Builder 3.0 与签名 NPKG3 指南](./native-builder-guide.md)
 - [兼容 App ZIP 1.0 Manifest 示例](./app-zip-manifest.example.json)
 

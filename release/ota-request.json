@@ -1,9 +1,9 @@
 {
-  "version": "1.2.6",
+  "version": "1.3.0",
   "channel": "stable",
   "stage": "stable",
   "worker": true,
-  "notes": "OpenInfinite V1.2.6：全面重构登录界面为 CCVV 哑光墨黑×纯白画册分栏美学——统一升级 `/admin` 控制台登录页、`/api/identity/login` 平台统一登录页与 `/api/identity/authorize` 应用统一授权页，融入原版 CCVV 几何折带出血水印、纯净中文排版与克制微信登录样式。",
+  "notes": "OpenInfinite V1.3.0 正式开源里程碑版：正式切换 Apache License 2.0 开源协议，仓库正式更名为 xavier9802/OpenInfinite，补齐开源社区治理规范（SECURITY / CONTRIBUTING / CODE_OF_CONDUCT / Issue & PR 模板）、中英双语 README，并清理历史测试环境痕迹。",
   "rollbackCompatible": true,
   "waivers": {},
   "catchupCompatibility": null

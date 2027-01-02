@@ -1,9 +1,9 @@
-# OpenInfinite Repository Agent Instructions — V1.2.1
+# OpenInfinite Repository Agent Instructions — V1.3.0
 
-**Current canonical baseline: OpenInfinite V1.2.1 (Plugin ZIP 2.0 · Dual-Engine Static AI + Next.js Standalone + Built-in Remote MCP).**  
+**Current canonical baseline: OpenInfinite V1.3.0 (Apache License 2.0 · Plugin ZIP 2.0 · Dual-Engine Static AI + Next.js Standalone + Built-in Remote MCP + Elastic Memory Governance).**  
 The default application delivery format is **Plugin ZIP 2.0 (`ailab.json`, ABI `1.2.x` / `1.0.x`)**, supporting both **zero-memory static/SPA AI plugins** (`runtime: "static"`, 0 MiB incremental RAM, deployable in one call via built-in Remote MCP `/api/mcp` or `scripts/ailab.mjs`) and **full-stack Next.js 16 standalone plugins** (`runtime: "node22"`). Legacy App ZIP 1.0 (`manifest.json`, V0.7.x) and signed NPKG2/NPKG3 remain backward compatible for existing apps and public marketplace publishing, but **must NOT be used as the default workflow for new apps**. Historical V0.3/V0.4/V0.5/V0.7.0 documents must never override the current V1.2.1 contract.
 
-> **Compatibility note**: Repository slug (`xavier9802/ccvv-ailab`), GHCR image repos (`ccvv-ailab-core`, `ccvv-ailab-worker`, `ailab-node22-v1`), `ailab-release.json` (`product: "ccvv-ailab"`), `ailab.json`, `scripts/ailab.mjs`, and `AILAB_*` env vars are intentionally preserved for zero-downtime upgrades on existing hosts. All public-facing branding uses **OpenInfinite**.
+> **Compatibility note**: GitHub repository is `xavier9802/OpenInfinite` (licensed under **Apache-2.0**). GHCR image repos (`ccvv-ailab-core`, `ccvv-ailab-worker`, `ailab-node22-v1`), `ailab-release.json` (`product: "ccvv-ailab"`), `ailab.json`, `scripts/ailab.mjs`, and `AILAB_*` env vars are intentionally preserved for zero-downtime upgrades on existing hosts. All public-facing branding uses **OpenInfinite**.
 
 ## Mandatory reading
 

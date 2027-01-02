@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private Report)
+    url: https://github.com/xavier9802/OpenInfinite/security/advisories/new
+    about: Please report security issues privately instead of opening a public issue.
+  - name: Self-Hosting Deployment Guide
+    url: https://github.com/xavier9802/OpenInfinite/blob/main/infra/selfhost/README.md
+    about: One-command deployment, doctor diagnostics, and backup guide.

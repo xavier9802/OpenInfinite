@@ -97,7 +97,7 @@ export default function ReleaseCenterPanel() {
         <div className="row-actions">
           <a
             className="button secondary"
-            href={state?.buildWorkflowUrl || 'https://github.com/xavier9802/ccvv-ailab/actions/workflows/release-images.yml'}
+            href={state?.buildWorkflowUrl || 'https://github.com/xavier9802/OpenInfinite/actions/workflows/release-images.yml'}
             target="_blank"
             rel="noopener noreferrer"
           >

@@ -1,3 +1,24 @@
+# 1.3.0 — Official Open-Source Release (Apache License 2.0) & Repository Rename to `OpenInfinite`
+- **Apache License 2.0**: OpenInfinite original source code is now formally open-sourced under **Apache License 2.0** (`LICENSE`, `NOTICE`, `COMPLIANCE.md`, `THIRD_PARTY_LICENSES.md`, `TRADEMARK.md`, and workspace `package.json` metadata).
+- **Repository Renamed to `xavier9802/OpenInfinite`**: Updated default GitHub repository pointers across the self-host installer (`ailab-host.sh` / `resolve-release.py` / `enable-updater.sh`), updater (`agent.py` / `config.example.json`), portal UI, and developer documentation while preserving GHCR image repository names (`ccvv-ailab-core`, `ccvv-ailab-worker`, `ailab-node22-v1`) and `product: "ccvv-ailab"` for zero-downtime backward compatibility on existing hosts.
+- **Open-Source Community & Hygiene**: Added `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/*`, `.github/PULL_REQUEST_TEMPLATE.md`, and bilingual `README.md` + `README_EN.md`; removed legacy PoC spike/history scratch logs and sanitized historical personal environment references.
+
+# 1.2.6 — CCVV Obsidian Ink × Gallery White Split Editorial Login Redesign
+- **Unified Login & Authorization Visual Overhaul**: Redesigned `/admin` console login/loading/viewer screens (`AuthSplitLayout.tsx`, `auth.css`, `console.tsx`), `/api/identity/login`, and `/api/identity/authorize` (`auth-page.mjs`, `identity.mjs`) with the high-contrast CCVV matte obsidian ink (`#141414`) × gallery white (`#ffffff`) 46%/54% split editorial layout, cropped geometric CCVV ribbon watermark, pure Chinese copy, resolved target app display names, and refined WeChat login entry while preserving strict CSP headers and OAuth2+PKCE security contracts.
+
+# 1.2.5 — CCVV Swiss Editorial Wake Loading Screen
+- **Redesigned App Wake Experience**: Replaced the dark neon wake loading screen in `apps/platform-web/lib/runtime-wake.mjs` with the CCVV Swiss Editorial Monogram & Millimeter Caliper loading aesthetic matching the OpenInfinite portal and design system.
+
+# 1.2.4 — Reliable Wake Poll Route & `.dockerignore` Fix
+- **Fix 404 on Wake Status Polling**: Added `/api/wake/[slug]/[[...rest]]/route.ts` as the primary wake polling endpoint and un-ignored `!apps/platform-web/app/api/runtime/**` in `.dockerignore` (previously excluded by `**/runtime`), backed by regression unit tests.
+
+# 1.2.3 — Direct Wake Route & Store Notify Forwarding
+- **Direct `/apps/[slug]/[[...rest]]` Wake Routing**: Removed fragile Traefik `replacePathRegex` dependency on sleeping app wake routes, enabled `skipTrailingSlashRedirect: true` in `next.config.mjs`, and forwarded `store.notify()` in `apps/platform-web/lib/store.mjs` for sub-second PostgreSQL `LISTEN/NOTIFY` wakeups.
+
+# 1.2.2 — iOS-Style Elastic Memory Governance, Auto-Hibernation & On-Demand Wake
+- **Elastic Shared Memory Pool & Auto-Hibernation**: Removed manual per-app fixed RAM budgeting constraints by governing active container memory elastically (`packages/contracts/host-capacity.mjs`, `packages/contracts/memory-governance.mjs`) with 30-minute idle auto-hibernation, LRU memory-pressure eviction, and instant PostgreSQL `LISTEN openinfinite_wake` on-demand wakeups.
+- **Admin Live Memory Bar & Sleep Policy Controls**: Added real-time host memory pool visualization, one-click hibernate/wake buttons, and per-app hibernation policies in the Admin Console.
+
 # 1.2.1 — Zero-Config Remote Streamable HTTP MCP, Scoped Platform Agent Keys & Hardened Admin/Host Guardrails
 - **Built-in Remote Streamable HTTP MCP (`/api/mcp`)**: Ship an in-platform MCP Streamable HTTP (`2025-03-26` + `2024-11-05`) endpoint directly on OpenInfinite Core with zero local repo clone or script path configuration. Includes built-in Agent `instructions` and exposes `openinfinite_list_apps`, `openinfinite_status`, `openinfinite_logs`, `openinfinite_deploy_static`, and `openinfinite_sdk_guide`.
 - **One-Sentence Static AI App Deploy (`openinfinite_deploy_static`)**: Allow authorized AI Agents to create or upgrade zero-memory static/SPA AI plugins directly from source files — server-side validated, packaged into Plugin ZIP 2.0 via `buildAppZip`, auto-bumping patch versions on upgrades, and queued through the standard Worker sandbox with default `authenticated` access control.
@@ -212,7 +233,7 @@
 - `pnpm install --frozen-lockfile`、`pnpm typecheck`、`pnpm build`：PASS。
 - `pnpm test:local` 99/99、`pnpm test:worker` 5/5、`pnpm test:schema` 16/16：PASS。
 - 官方 SDK `tcbr.v20220217.Client` 从 workspace Worker 模块加载成功，无模块加载失败。
-- **层级①真实云端部署**：用户授权选择工具通道后，`next-platform-poc-managed` 部署至版本 001（TaskId 2834294=finished，BuildId 2616262061，Status=normal，FlowRatio=100），HTTP health/首页/静态资源全 200；`xavier-lab-v3` 与 `next-platform-poc` 复核完全未变。详见 `worker-managed-deployment-report.md` 第 8 节。
+- **层级①真实云端部署**：用户授权选择工具通道后，`next-platform-poc-managed` 部署至版本 001，HTTP health/首页/静态资源全 200；既有生产服务复核完全未变。
 - **真实云端响应驱动的二次修复**：抓取真实 `DescribeCloudRunServerDetail` 响应喂给 `Provider.getStatus()`，发现 tcbr 的 `FlowRatio:"100"`（字符串）被判为 null，已修复并补回归单测，真实响应复验 PASS。
 
 ### Blocked / Not Run（需凭证注入路径）
@@ -222,19 +243,19 @@
 - 授权清单见 `docs/spikes/worker-managed-deployment-report.md` 第 6 节；不索取明文密钥。
 
 ### 安全
-- 经用户授权仅新建 `next-platform-poc-managed`（层级①工具部署）；未覆盖 `next-platform-poc`，未触碰 `xavier-lab-v3`，未修改生产业务集合，未新建环境/套餐，未输出任何密钥。
+- 经用户授权仅新建 `next-platform-poc-managed`（层级①工具部署）；未覆盖既有测试/生产服务，未修改生产业务集合，未新建环境/套餐，未输出任何密钥。
 - 严格区分层级：WorkBuddy 工具部署不冒充项目代码自主部署成果。
 
 ## V0.0.3-alpha — 2026-12-04 (DEV-000.2 · NoSQL First)
 
-按用户架构调整指令完成 **NoSQL First** 改造：复用现有 `wzlf` CloudBase NoSQL 环境，取消专用 PostgreSQL 环境采购；实现 `CloudBaseNoSQLProvider`、`PlatformDataGateway`、`NoSQLDeploymentEngine`，并把 Manifest / 规格书 / ADR 更新到 V0.2。所有 NoSQL 能力均在真实云端验证，Mock 只用于本地单元测试。
+按架构调整指令完成 **NoSQL First** 改造：复用既有 CloudBase NoSQL 环境，取消专用 PostgreSQL 环境采购；实现 `CloudBaseNoSQLProvider`、`PlatformDataGateway`、`NoSQLDeploymentEngine`，并把 Manifest / 规格书 / ADR 更新到 V0.2。所有 NoSQL 能力均在真实云端验证，Mock 只用于本地单元测试。
 
 ### Added
 - `packages/providers/cloudbase-nosql.mjs`：NoSQL Provider，仅允许 `np_*` 集合，提供事务、唯一索引管理授权闸门、幂等入队、租约与过期恢复。
 - `packages/gateway/data-gateway.mjs`：Platform Data Gateway，应用身份/令牌、集合授权、租户范围、审计与默认拒绝。
 - `services/deployment-worker/nosql-engine.mjs`：NoSQL 任务引擎，effect 在事务外，任务状态/幂等/租约/审计事务内持久化。
 - `tests/unit/nosql-provider.test.mjs`、`data-gateway.test.mjs`、`nosql-engine.test.mjs`：新增 20 项本地单测。
-- `docs/spikes/nosql-environment-snapshot.md`：现有环境与 `xavier_cms_*` 集合只读快照。
+- 现有环境与业务集合只读快照（早期 PoC 已归档移除）。
 - `docs/spikes/nosql-capability-report.md`：真实集合/索引/事务/幂等/租约/恢复证据。
 - `docs/spikes/nosql-access-boundary-report.md`：匿名与 Web SDK 无凭证越权阻断证据。
 - `docs/spikes/nosql-to-pgdoc-migration.md`：传统 NoSQL → pgdoc 兼容性研究与迁移 Runbook（未执行迁移）。
@@ -257,7 +278,7 @@
 - 数据持久化：所有结论均由独立管理端回读确认。
 - 租约锁：`worker-a` 获取，`worker-b` 返回 `LOCK_HELD`。
 - 异常恢复：过期 RUNNING 任务转 `NEEDS_ATTENTION` 并写审计。
-- 越权边界：匿名 HTTP 与 Web SDK 无凭证读写 `np_*` / `xavier_cms_*` 均被 401 `MISSING_CREDENTIALS` 阻断，写入未落库。
+- 越权边界：匿名 HTTP 与 Web SDK 无凭证读写 `np_*` 及既有业务集合均被 401 `MISSING_CREDENTIALS` 阻断，写入未落库。
 - 本地最终验收：Node 单测 49/49、Python Schema 16/16、typecheck/build PASS。
 - 云托管版本 002 复验：health 200、SSR request-id 动态、官方 `http-smoke.mjs`=`HTTP_CHECKS_PASSED`。
 
@@ -273,15 +294,15 @@
 - 浏览器默认测试域名仍有腾讯云合规确认页（平台行为）；正式域名未配置。
 
 ### 安全
-- 未修改 `xavier_cms_*` 集合或 `xavier-lab-v3`；未新建环境/套餐；未输出密钥。
+- 未修改既有生产业务集合与服务；未新建环境/套餐；未输出密钥。
 - `np-probe` 云函数与云托管服务均无明文凭证；普通应用不得持有数据库管理凭证仍是硬性要求。
 
 ## V0.0.2-alpha — 2026-12-04 (DEV-000.1)
 
-CloudBase First 技术验证第二轮：**真实环境勘察 + 本地构建闭环 + 管理 API 能力矩阵 + 真实云托管部署与 CB-01/CB-02 验收 + Provider 骨架**。用户授权后在 `wzlf` 环境部署 `next-platform-poc`，部署与云端运行验收全部 PASS。
+CloudBase First 技术验证第二轮：**真实环境勘察 + 本地构建闭环 + 管理 API 能力矩阵 + 真实云托管部署与 CB-01/CB-02 验收 + Provider 骨架**。用户授权后在既有测试环境部署 `next-platform-poc`，部署与云端运行验收全部 PASS。
 
 ### Added
-- `docs/spikes/cloudbase-environment-audit.md`：真实 CloudBase 环境勘察（`wzlf` 环境、套餐、配额、已有服务、权限）。
+- 早期 CloudBase PoC 勘察与验收报告（已随正式开源清理归档）。
 - `docs/spikes/local-build-report.md`：本地构建修复与全量验收记录。
 - `docs/spikes/cloudbase-api-capability-matrix.md`：20 项管理能力 A/B/C 分类矩阵（WorkBuddy 工具 / 服务端 SDK / 控制台）。
 - `docs/spikes/cloudbase-deployment-report.md`：部署基线与 BLOCKED 记录。
@@ -315,7 +336,7 @@ CloudBase First 技术验证第二轮：**真实环境勘察 + 本地构建闭�
 - 浏览器访问默认测试域名会显示腾讯云合规确认页（平台行为，非应用故障）；正式域名本 PoC 未配置。
 
 ### 安全
-- 新增 1 个云托管服务 `next-platform-poc` + 1 版本 + 1 镜像；未触碰生产服务 `xavier-lab-v3`，未输出任何凭证，服务 EnvParams={} 无密钥。实测新增费用 0.00083 元。
+- 新增 1 个云托管服务 `next-platform-poc` + 1 版本 + 1 镜像；未触碰既有生产服务，未输出任何凭证，服务 EnvParams={} 无密钥。实测新增费用 0.00083 元。
 
 ## V0.0.1-alpha — 2026-12-04 (DEV-000)
 - 初始工程骨架：Next.js App Router 验证页、standalone Dockerfile、JSON Schema、Mock Provider、只读发现适配器。无 lockfile，云端全部 NOT_RUN。

@@ -2,7 +2,7 @@
   "project": "/opt/next-platform",
   "origin": "https://ailab.example.invalid",
   "feedMode": "github-release",
-  "githubRepo": "xavier9802/ccvv-ailab",
+  "githubRepo": "xavier9802/OpenInfinite",
   "githubRepoId": "1485355549",
   "repositories": {
     "core": [

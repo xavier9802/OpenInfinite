@@ -7,14 +7,14 @@
 
 ## 背景
 
-DEV-000.1 已确认当前唯一可用 CloudBase 环境 `wzlf-d7g4e7sjb5570d346` 是遗留 NoSQL 后端（`RuntimeMode=nosql`，`RuntimeBackends.postgresql=false`），且承载活跃业务 `xavier-lab-v3` 和 `xavier_cms_*` 集合。新建 PG 环境会带来额外套餐费用，并把 M1 门禁卡在环境采购上。
+DEV-000.1 已确认早期可用的 CloudBase 测试环境为遗留 NoSQL 后端（`RuntimeMode=nosql`，`RuntimeBackends.postgresql=false`），且承载既有业务服务与集合。新建 PG 环境会带来额外套餐费用，并把 M1 门禁卡在环境采购上。
 
 原规格以 CloudBase PG 模式、独立 Schema/角色和数据代理为主。用户随后明确要求架构调整为 NoSQL First，取消本轮 PG 采购，复用现有 NoSQL 环境，并禁止修改既有业务集合。
 
 ## 决策
 
 1. 首期默认数据库为 CloudBase 原生 NoSQL 文档型数据库；保留 Repository 抽象，`CloudBaseNoSQLProvider` 为首期实现，`PostgreSQLProvider` 仅作为未来可选扩展。
-2. 平台自有数据使用 `np_` 命名空间，首期集合：`np_jobs`、`np_instances`、`np_locks`、`np_audit_logs`；权限全部 `ADMINONLY`。现有 `xavier_cms_*` 集合只读快照，禁止修改。
+2. 平台自有数据使用 `np_` 命名空间，首期集合：`np_jobs`、`np_instances`、`np_locks`、`np_audit_logs`；权限全部 `ADMINONLY`。既有业务集合仅只读快照，禁止修改。
 3. 用多文档事务持久化任务状态与审计；用唯一索引保证幂等键与实例标识唯一；用租约锁处理并发；用过期租约恢复处理 Worker 异常。真实云资源操作必须在事务外。
 4. 引入 `PlatformDataGateway` 作为普通应用访问数据库的唯一入口。普通应用不持有 CloudBase API Key / secretId / secretKey；网关执行应用身份验证、集合授权、租户范围校验和审计。
 5. Manifest 增加 `database` 声明：`provider=cloudbase-nosql`、`schemaVersion`、集合与索引列表；平台保留集合不可由应用声明。
