@@ -405,7 +405,7 @@ class Host:
 
 # Direct deployment is an independent, operator-approved local channel.
 # Only the fixed protected-main hosted workflow may attest a deployment plan.
-DIRECT_REPO='xavier9802/ccvv-ailab'
+DIRECT_REPO='xavier9802/OpenInfinite'
 DIRECT_REPO_ID='1485355549'
 DIRECT_WORKFLOW=DIRECT_REPO+'/.github/workflows/ota-release.yml'
 DIRECT_GATES={'stagingUpgrade','rollbackCompatibility','performance','pwa','security','imageLicenses','backupRestore'}

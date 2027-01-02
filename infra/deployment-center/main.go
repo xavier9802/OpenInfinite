@@ -35,7 +35,7 @@ const bind = "127.0.0.1:8787"
 const origin = "http://"+bind
 const maxRequest = 240*1024 // allow authenticated IPC wrapper within agent's 256 KiB bound
 const maxReply = 1024*1024
-const repo = "xavier9802/ccvv-ailab"
+const repo = "xavier9802/OpenInfinite"
 var digestRE = regexp.MustCompile("^[a-f0-9]{64}$")
 
 type ipc interface { call(context.Context, map[string]any) (int, []byte, error) }

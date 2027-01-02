@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
 APPROVE=false
-GITHUB_REPO="xavier9802/ccvv-ailab"
+GITHUB_REPO="xavier9802/OpenInfinite"
 GITHUB_REPO_ID="1485355549"
 TOKEN_FILE=""
 REFRESH_ROOT=false

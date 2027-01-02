@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { PLATFORM_VERSION } from '../../../../packages/contracts/version.mjs';
 
-export const REPO_URL = 'https://github.com/xavier9802/ccvv-ailab';
+export const REPO_URL = 'https://github.com/xavier9802/OpenInfinite';
 export const VERSION_NUM = PLATFORM_VERSION;
 export const VERSION_TAG = `v${PLATFORM_VERSION}`;
 export const VERSION_LABEL = `V${PLATFORM_VERSION}`;

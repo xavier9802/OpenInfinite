@@ -2,7 +2,7 @@
 
 **默认路线：Plugin ZIP 2.0（`ailab.json` / ABI `1.2.x` & `1.0.x`）。** 支持**零内存静态 AI 插件（0 MiB 内存 + 轻 BaaS + 远程 MCP 一句话直发）**与 **Next.js 全栈容器插件**双引擎：开发者或 AI Agent 可通过内置远程 MCP（`/api/mcp`）直接新建上线轻量 AI 应用，或在 **macOS / Windows / Linux** 上一条命令打包 `.zip` 上传上线，无需签名、无需手填服务器镜像摘要、不强制 SBOM 或 PWA。
 
-完整权威规范：[OpenInfinite 应用与插件开发规范 V1.2.1](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 协议契约](https://github.com/xavier9802/ccvv-ailab/blob/main/docs/PLUGIN-ZIP-2.0.md) · [AI Agent Skill](https://github.com/xavier9802/ccvv-ailab/blob/main/.agents/skills/ailab-app-builder/SKILL.md) · [新服务器一键部署手册](https://github.com/xavier9802/ccvv-ailab/blob/main/infra/selfhost/README.md)。
+完整权威规范：[OpenInfinite 应用与插件开发规范 V1.2.1](https://github.com/xavier9802/OpenInfinite/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md) · [Plugin ZIP 2.0 协议契约](https://github.com/xavier9802/OpenInfinite/blob/main/docs/PLUGIN-ZIP-2.0.md) · [AI Agent Skill](https://github.com/xavier9802/OpenInfinite/blob/main/.agents/skills/ailab-app-builder/SKILL.md) · [新服务器一键部署手册](https://github.com/xavier9802/OpenInfinite/blob/main/infra/selfhost/README.md)。
 
 平台仍完全保留容器强隔离（非 root、只读根文件系统、无宿主端口、CPU/内存/PID 限额）、ZIP 安全校验、加密配置通道，以及 App ZIP 1.0 和签名 NPKG2/NPKG3 向后兼容。
 

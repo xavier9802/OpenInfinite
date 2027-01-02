@@ -1030,7 +1030,7 @@ export default function Console({
                 </a>
                 <a
                   className="button secondary"
-                  href="https://github.com/xavier9802/ccvv-ailab/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md"
+                  href="https://github.com/xavier9802/OpenInfinite/blob/main/docs/APP-DEVELOPMENT-STANDARD-V0.8.0.md"
                   target="_blank"
                   rel="noopener noreferrer"
                 >

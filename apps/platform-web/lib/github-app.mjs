@@ -2,7 +2,7 @@ import {createSign,createPrivateKey} from 'node:crypto';
 import {readFile,lstat} from 'node:fs/promises';
 
 const API='https://api.github.com';
-const APP_REPO='xavier9802/ccvv-ailab';
+const APP_REPO='xavier9802/OpenInfinite';
 const API_VERSION='2022-11-28';
 const b64url=value=>Buffer.from(value).toString('base64url');
 

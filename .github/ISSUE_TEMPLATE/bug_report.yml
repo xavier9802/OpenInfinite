@@ -1,0 +1,46 @@
+name: Bug Report
+description: Report a bug in OpenInfinite platform, host scripts, updater, or CLI
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Problem Description
+      description: Clearly describe what happened and what you expected to happen.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OpenInfinite Version
+      placeholder: e.g. v1.3.0
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Host Profile / Environment
+      options:
+        - lite-2c2g (Ubuntu / Linux AMD64)
+        - standard-4c8g (Ubuntu / Linux AMD64)
+        - pro-8c16g (Ubuntu / Linux AMD64)
+        - Local Dev (macOS / Windows / Linux)
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Go to '...'
+        2. Click on '...'
+        3. See error '...'
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs / Diagnostics
+      description: Paste sanitized logs (never include API keys, passwords, or session cookies).
+      render: shell
