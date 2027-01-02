@@ -1,9 +1,9 @@
-# OpenInfinite 应用与插件开发规范 V1.2.1
+# OpenInfinite 应用与插件开发规范 V1.3.0
 
-> **当前唯一权威规范：OpenInfinite V1.2.1（Plugin ZIP 2.0 · ABI 1.2.x / 1.0.x · 静态 AI + Next.js 全栈 + 内置远程 MCP）**  
+> **当前唯一权威规范：OpenInfinite V1.3.0（Apache-2.0 · Plugin ZIP 2.0 · ABI 1.2.x / 1.0.x · 静态 AI + Next.js 全栈 + 弹性休眠唤醒 + 内置远程 MCP）**  
 > 本规范适用于所有面向 OpenInfinite 的人类开发者与 AI Coding Agent（Antigravity、Claude Code、Codex、Cursor、WorkBuddy 等）。  
 > 历史文档（V0.3 / V0.4 / V0.5 / V0.7.0）仅作兼容参考，**不得覆盖本规范**。  
-> *(注：文件名沿用 `APP-DEVELOPMENT-STANDARD-V0.8.0.md` 以保持既有链接稳定，内容以 V1.2.1 实际代码为准。)*
+> *(注：文件名沿用 `APP-DEVELOPMENT-STANDARD-V0.8.0.md` 以保持既有链接稳定，内容以 V1.3.0 实际代码为准。)*
 
 ---
 

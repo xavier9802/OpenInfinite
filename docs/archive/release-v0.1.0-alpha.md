@@ -30,7 +30,7 @@
 
 ## 追加：真实云端验收结果（2026-12-04）
 
-上述"测试边界"为上传包原始状态。本轮已在 WorkBuddy 已接入的 CloudBase 环境完成完整构建与云端验收，详见 `docs/spikes/v010-cloudbase-acceptance.md`：
+上述"测试边界"为上传包原始状态。本轮已在早期 CloudBase 测试环境完成完整构建与云端验收（相应临时过程稿已随 V1.3.0 正式开源清理归档）：
 
 - 本地 112/112 测试、16/16 Schema、12/12 产品测试、完整 typecheck、Next.js 生产构建全部 PASS。
 - `next-platform-core` 测试服务部署至版本 006（已归档临时 PoC 实例），FlowRatio=100。

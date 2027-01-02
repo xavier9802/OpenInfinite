@@ -6,7 +6,7 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
 usage() {
   cat <<'EOF'
-CCVV AILAB Host Operations & Installer CLI (v1.0.2+)
+OpenInfinite Host Operations & Installer CLI (v1.3.0+)
 
 Usage:
   sudo bash infra/selfhost/scripts/ailab-host.sh <command> [options]
@@ -77,7 +77,7 @@ run_preflight() {
   os_name="$(uname -s)"
   arch="$(uname -m)"
 
-  echo '=== CCVV AILAB Host Preflight ==='
+  echo '=== OpenInfinite Host Preflight ==='
   if [[ "$os_name" == 'Linux' && ( "$arch" == 'x86_64' || "$arch" == 'amd64' ) ]]; then
     echo "OS/Arch: OK ($os_name $arch)"
   else
@@ -359,7 +359,7 @@ PY
   final_profile="$(read_env_value NP_HOST_PROFILE .env)"
   cat <<EOF
 
-CCVV AILAB ${rel_tag} 部署流程已结束：
+OpenInfinite ${rel_tag} 部署流程已结束：
   - 门户地址:  ${final_origin}/
   - 管理后台:  ${final_origin}/admin
   - 宿主档位:  ${final_profile:-lite-2c2g}

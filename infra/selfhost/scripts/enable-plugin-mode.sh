@@ -33,7 +33,7 @@ fi
 
 if [[ "$APPROVE" != 'true' ]]; then
   cat >&2 <<'USAGE'
-此脚本将为当前 CCVV AILAB 自托管实例一键开启免签名插件直装模式（Plugin ZIP 2.0）：
+此脚本将为当前 OpenInfinite 自托管实例一键开启免签名插件直装模式（Plugin ZIP 2.0）：
   1. 初始化 runtime/installer 目录结构与权限
   2. 在 runtime/policy/installer-trust.json 中开启：
      - enableNativeV5

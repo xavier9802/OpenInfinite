@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch and SLSA-verify an official CCVV AILAB GitHub Release for fresh host installation.
+"""Fetch and SLSA-verify an official OpenInfinite GitHub Release for fresh host installation.
 
 Reuses infra/updater/agent.py verification primitives (fixed repo, redirect Host-header strip,
 immutable @sha256 image digests, and gh attestation verify against GitHub trusted root).
@@ -135,7 +135,7 @@ def resolve_verified_release(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description='Resolve and SLSA-verify an official CCVV AILAB release.')
+    parser = argparse.ArgumentParser(description='Resolve and SLSA-verify an official OpenInfinite release.')
     parser.add_argument('--version', default='latest', help='Target version or tag (e.g. v1.0.1 or latest)')
     parser.add_argument('--repo', default=DEFAULT_REPO, help='GitHub repository owner/name')
     parser.add_argument('--repo-id', default=DEFAULT_REPO_ID, help='Numeric GitHub repository ID')

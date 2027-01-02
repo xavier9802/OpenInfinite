@@ -1,6 +1,6 @@
-# Plugin ZIP 2.0 — OpenInfinite V1.2.1 插件包协议契约（ABI 1.2.x / 1.0.x）
+# Plugin ZIP 2.0 — OpenInfinite V1.3.0 插件包协议契约（ABI 1.2.x / 1.0.x）
 
-> **状态：OpenInfinite V1.2.1 默认应用包协议**（支持**零内存静态 AI 插件**与 **Next.js 全栈容器插件**双引擎，完全向后兼容 [App ZIP 1.0](APP-ZIP-1.0.md) 与签名 NPKG2/NPKG3）。  
+> **状态：OpenInfinite V1.3.0 默认应用包协议**（支持**零内存静态 AI 插件**与 **Next.js 全栈容器插件**双引擎，完全向后兼容 [App ZIP 1.0](APP-ZIP-1.0.md) 与签名 NPKG2/NPKG3）。  
 > 实现源码：[packages/contracts/app-zip.mjs](../packages/contracts/app-zip.mjs)、[packages/contracts/marketplace.mjs](../packages/contracts/marketplace.mjs)、[services/selfhost-worker/installer-engine.mjs](../services/selfhost-worker/installer-engine.mjs)、[apps/platform-web/lib/remote-mcp.mjs](../apps/platform-web/lib/remote-mcp.mjs)、[apps/platform-web/lib/app-sdk.mjs](../apps/platform-web/lib/app-sdk.mjs)、[apps/platform-web/lib/config-envelope-browser.mjs](../apps/platform-web/lib/config-envelope-browser.mjs)。
 
 ---

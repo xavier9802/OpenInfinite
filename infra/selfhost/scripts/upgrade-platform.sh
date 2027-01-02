@@ -32,7 +32,7 @@ fi
 
 if [[ -z "$ACTION" ]]; then
   cat >&2 <<'USAGE'
-CCVV AILAB 宿主机原子升级与回滚工具（基于 ailab-updater 统一状态机 + SLSA 来源验签）
+OpenInfinite 宿主机原子升级与回滚工具（基于 ailab-updater 统一状态机 + SLSA 来源验签）
 
 用法：
   sudo bash infra/selfhost/scripts/upgrade-platform.sh --status               # 查看当前版本与任务状态
